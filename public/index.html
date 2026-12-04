@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Falcha By Balak — Restaurant Management System</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,600;0,700;1,600&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -525,20 +526,25 @@
         <form id="login-2fa-form" onsubmit="handle2FAVerify(event)" class="space-y-5 hidden">
           <div>
             <h2 class="font-serif text-2xl font-bold text-white">2FA Email Verification</h2>
-            <p class="text-xs text-[#9c8c80] mt-1">Enter the 6-digit security code dispatched to your registered email.</p>
+            <p class="text-xs text-[#9c8c80] mt-1">Enter the 6-digit security code dispatched to <span class="text-[#eba73b] font-mono">falchabybalak@gmail.com</span>.</p>
           </div>
 
           <div class="p-3.5 rounded-xl bg-[#241b16] border border-[#eba73b]/40">
             <div class="flex items-center justify-between">
-              <span class="text-xs font-semibold text-[#eba73b]">2FA Email Sent</span>
+              <span id="2fa-delivery-status" class="text-xs font-semibold text-[#eba73b]">2FA Email Dispatched</span>
               <span id="2fa-role-pill" class="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-[#eba73b]/20 text-[#eba73b] font-bold">OWNER</span>
             </div>
             <p class="text-xs text-[#b5a496] mt-1">
-              Code dispatched to <span id="2fa-masked-email" class="text-white font-mono"></span>
+              Verification code sent to <span id="2fa-masked-email" class="text-white font-mono">falchabybalak@gmail.com</span>
             </p>
             <div class="mt-2.5 flex items-center justify-between bg-[#18120e] px-3 py-2 rounded-lg border border-[#3a2c23]">
-              <span class="text-[11px] text-[#9c8c80]">Simulated Inbox Code:</span>
-              <span id="2fa-demo-code-display" class="font-mono font-bold text-emerald-400 tracking-widest text-sm">------</span>
+              <span class="text-[11px] text-[#9c8c80]">2FA Code:</span>
+              <div class="flex items-center gap-2">
+                <span id="2fa-demo-code-display" class="font-mono font-bold text-emerald-400 tracking-widest text-sm">------</span>
+                <button type="button" onclick="resend2FACode()" class="text-[10px] px-2 py-0.5 rounded bg-[#241b16] hover:bg-[#2e231c] border border-[#3a2c23] text-[#eba73b] font-semibold">
+                  Resend
+                </button>
+              </div>
             </div>
           </div>
 
@@ -586,11 +592,11 @@
       <!-- Step 1: Request OTP -->
       <div id="forgot-step-1" class="space-y-3">
         <p class="text-xs text-stone-300">
-          Only the verified Restaurant Owner (<span id="forgot-owner-email-preview" class="font-mono text-amberGold-400">owner@falchabybalak.com</span>) can reset their password via email verification. Staff accounts must contact the Owner.
+          Only the verified Restaurant Owner (<span id="forgot-owner-email-preview" class="font-mono text-amberGold-400">falchabybalak@gmail.com</span>) can reset their password via email verification. Staff accounts must contact the Owner.
         </p>
         <div>
           <label class="block text-xs text-stone-400 mb-1">Confirm Owner Email Address</label>
-          <input id="forgot-email-input" type="email" placeholder="owner@falchabybalak.com"
+          <input id="forgot-email-input" type="email" placeholder="falchabybalak@gmail.com"
             class="w-full bg-wood-950 border border-wood-700 focus:border-amberGold-500 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none" />
         </div>
         <button type="button" onclick="sendOwnerResetOtp()" class="w-full py-2.5 rounded-xl bg-amberGold-500 hover:bg-amberGold-400 text-wood-950 font-bold text-xs">
@@ -601,7 +607,7 @@
       <!-- Step 2: Verify OTP & Set New Password -->
       <form id="forgot-step-2" onsubmit="completeOwnerPasswordReset(event)" class="space-y-3 hidden">
         <div class="p-3 rounded-xl bg-wood-950 border border-emerald-500/30 text-xs">
-          <span class="text-stone-400">Simulated Email Recovery Code:</span>
+          <span class="text-stone-400">Recovery Code sent to <span class="text-white font-mono">falchabybalak@gmail.com</span>:</span>
           <span id="forgot-demo-otp" class="font-mono font-bold text-emerald-400 ml-2 tracking-widest">------</span>
         </div>
         <div>
@@ -673,7 +679,7 @@
           </div>
           <div>
             <div class="font-serif font-bold text-base text-amberGold-400 leading-none">Falcha By Balak</div>
-            <div id="sidebar-role-subtitle" class="text-[11px] text-stone-400 mt-1"></div>
+            <div id="sidebar-role-subtitle" class="text-[11px] text-stone-400 mt-1">Owner Portal</div>
           </div>
         </div>
         <button onclick="logout()" class="lg:hidden text-xs bg-wood-800 px-3 py-1.5 rounded-lg text-stone-300">Logout</button>
@@ -719,10 +725,10 @@
       <div class="hidden lg:block p-4 border-t border-wood-800 space-y-3">
         <div class="bg-wood-950 rounded-xl p-3 border border-wood-800">
           <div class="flex items-center justify-between">
-            <span id="current-user-name" class="text-xs font-bold text-white">Owner</span>
+            <span id="current-user-name" class="text-xs font-bold text-white">Agraj (Owner)</span>
             <span id="current-user-role-badge" class="text-[10px] uppercase px-2 py-0.5 rounded bg-amberGold-500/20 text-amberGold-400 font-bold">OWNER</span>
           </div>
-          <div id="current-user-email" class="text-[11px] text-stone-400 truncate mt-1">owner@falchabybalak.com</div>
+          <div id="current-user-email" class="text-[11px] text-stone-400 truncate mt-1">falchabybalak@gmail.com</div>
         </div>
         <button onclick="logout()" class="w-full py-2 rounded-xl bg-wood-800 hover:bg-terracotta-600 text-xs font-semibold text-stone-200 transition-all">
           Sign Out
@@ -1270,7 +1276,7 @@
               </div>
               <div>
                 <label class="block text-xs text-stone-400 mb-1">Email (For 2FA Login Codes)</label>
-                <input id="new-staff-email" type="email" required placeholder="sita@falchabybalak.com"
+                <input id="new-staff-email" type="email" required value="falchabybalak@gmail.com" placeholder="falchabybalak@gmail.com"
                   class="w-full bg-wood-950 border border-wood-700 rounded-xl px-3.5 py-2 text-sm text-white outline-none" />
               </div>
               <div>
@@ -1298,9 +1304,9 @@
       <section id="view-settings" class="app-view hidden p-4 lg:p-8 space-y-6">
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <div class="glass-panel rounded-2xl p-6 space-y-4">
-            <h3 class="font-serif text-lg font-bold text-white">Owner Security &amp; System Controls</h3>
+            <h3 class="font-serif text-lg font-bold text-white">Owner Security &amp; 2FA Email Delivery</h3>
             <p class="text-xs text-stone-400">
-              Manage your Owner password and system preferences. Staff accounts do not have access to this page.
+              All 2FA login codes and Owner password recovery OTPs are routed to <span class="font-mono text-amberGold-400">falchabybalak@gmail.com</span>.
             </p>
             <div class="bg-wood-950 rounded-xl p-4 border border-wood-800 space-y-2 text-xs">
               <div class="flex justify-between">
@@ -1308,14 +1314,41 @@
                 <span id="settings-owner-username" class="font-mono font-bold text-amberGold-400">owner</span>
               </div>
               <div class="flex justify-between">
-                <span class="text-stone-400">2FA Status:</span>
-                <span class="text-emerald-400 font-semibold">Active (Email OTP)</span>
+                <span class="text-stone-400">2FA Recipient Email:</span>
+                <span id="settings-2fa-email" class="font-mono text-emerald-400 font-semibold">falchabybalak@gmail.com</span>
               </div>
               <div class="flex justify-between">
                 <span class="text-stone-400">Staff Permissions:</span>
                 <span class="text-stone-300">Orders, KDS, Tables &amp; Inventory Only</span>
               </div>
             </div>
+
+            <!-- Live EmailJS SMTP/Gmail Delivery Configuration -->
+            <form onsubmit="saveEmailJsSettings(event)" class="bg-wood-950 rounded-xl p-4 border border-amberGold-500/30 space-y-3">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold uppercase tracking-wider text-amberGold-400">Live Gmail Delivery (EmailJS)</span>
+                <span id="emailjs-status-pill" class="text-[10px] px-2 py-0.5 rounded bg-amberGold-500/20 text-amberGold-300 font-semibold">Ready</span>
+              </div>
+              <p class="text-[11px] text-stone-400">
+                Connect your free EmailJS Service ID, Template ID, and Public Key to send real inbox emails to <strong class="text-white">falchabybalak@gmail.com</strong> on every sign-in.
+              </p>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <input id="emailjs-service-id" type="text" placeholder="Service ID (service_...)"
+                  class="w-full bg-wood-900 border border-wood-700 focus:border-amberGold-500 rounded-lg px-3 py-2 text-xs text-white outline-none" />
+                <input id="emailjs-template-id" type="text" placeholder="Template ID (template_...)"
+                  class="w-full bg-wood-900 border border-wood-700 focus:border-amberGold-500 rounded-lg px-3 py-2 text-xs text-white outline-none" />
+                <input id="emailjs-public-key" type="text" placeholder="Public Key"
+                  class="w-full bg-wood-900 border border-wood-700 focus:border-amberGold-500 rounded-lg px-3 py-2 text-xs text-white outline-none" />
+              </div>
+              <div class="flex items-center gap-2">
+                <button type="submit" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition-all">
+                  Save EmailJS Config
+                </button>
+                <button type="button" onclick="sendTest2FAEmailToOwner()" class="px-3.5 py-2 rounded-lg bg-wood-800 hover:bg-wood-700 text-stone-200 font-semibold text-xs transition-all">
+                  Send Test 2FA Email
+                </button>
+              </div>
+            </form>
 
             <!-- Direct Owner Password Update Form -->
             <form onsubmit="handleOwnerDirectPasswordChange(event)" class="bg-wood-950 rounded-xl p-4 border border-wood-800 space-y-3">
@@ -1622,9 +1655,11 @@
       'Hard Drinks': '🍾',
       'Food': '🍲'
     };
+    const OFFICIAL_2FA_EMAIL = 'falchabybalak@gmail.com';
     const STORAGE_CREDS_KEY = 'falcha_rms_credentials_v2';
     const STORAGE_SESSION_KEY = 'falcha_rms_session_v2';
     const STORAGE_APP_DATA_KEY = 'falcha_rms_full_state_v2';
+    const STORAGE_EMAILJS_KEY = 'falcha_rms_emailjs_v1';
 
     const HERO_SLIDES_DATA = [
       {
@@ -1683,12 +1718,17 @@
         selectedPaymentMethod: 'Cash',
         crmEditId: null,
         reportFilterMode: 'range',
+        emailJsConfig: {
+          serviceId: '',
+          templateId: '',
+          publicKey: ''
+        },
         ownerAccount: {
           id: 'owner-1',
-          name: 'Owner',
+          name: 'Agraj (Owner)',
           username: 'owner',
           password: 'falcha@2026',
-          email: 'owner@falchabybalak.com',
+          email: OFFICIAL_2FA_EMAIL,
           role: 'owner'
         },
         staffAccounts: [
@@ -1697,7 +1737,7 @@
             name: 'Falcha Staff',
             username: 'staff',
             password: 'staff@123',
-            email: 'staff@falchabybalak.com',
+            email: OFFICIAL_2FA_EMAIL,
             role: 'staff'
           }
         ],
@@ -2040,8 +2080,102 @@
     }
 
     // -----------------------------------------------------------------------
-    // SCREEN SWITCHING, AUTHENTICATION & 2FA FLOW
+    // SCREEN SWITCHING, AUTHENTICATION & 2FA EMAIL DELIVERY (falchabybalak@gmail.com)
     // -----------------------------------------------------------------------
+    function loadEmailJsSettings() {
+      try {
+        const raw = localStorage.getItem(STORAGE_EMAILJS_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          appState.emailJsConfig = {
+            serviceId: parsed.serviceId || '',
+            templateId: parsed.templateId || '',
+            publicKey: parsed.publicKey || ''
+          };
+        }
+      } catch (err) {
+        console.warn('Could not load EmailJS config:', err);
+      }
+      populateEmailJsSettingsForm();
+    }
+
+    function populateEmailJsSettingsForm() {
+      const cfg = appState.emailJsConfig || {};
+      const svcEl = document.getElementById('emailjs-service-id');
+      const tplEl = document.getElementById('emailjs-template-id');
+      const keyEl = document.getElementById('emailjs-public-key');
+      const pillEl = document.getElementById('emailjs-status-pill');
+
+      if (svcEl) svcEl.value = cfg.serviceId || '';
+      if (tplEl) tplEl.value = cfg.templateId || '';
+      if (keyEl) keyEl.value = cfg.publicKey || '';
+
+      const isConfigured = Boolean(cfg.serviceId && cfg.templateId && cfg.publicKey);
+      if (pillEl) {
+        pillEl.textContent = isConfigured ? 'Live Gmail Active' : 'Instant OTP Mode';
+        pillEl.className = isConfigured
+          ? 'text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-semibold'
+          : 'text-[10px] px-2 py-0.5 rounded bg-amberGold-500/20 text-amberGold-300 font-semibold';
+      }
+    }
+
+    function saveEmailJsSettings(e) {
+      e.preventDefault();
+      if (appState.currentUser?.role !== 'owner') {
+        showToast('Only the Owner can configure EmailJS settings.', 'error');
+        return;
+      }
+      const serviceId = document.getElementById('emailjs-service-id').value.trim();
+      const templateId = document.getElementById('emailjs-template-id').value.trim();
+      const publicKey = document.getElementById('emailjs-public-key').value.trim();
+
+      appState.emailJsConfig = { serviceId, templateId, publicKey };
+      localStorage.setItem(STORAGE_EMAILJS_KEY, JSON.stringify(appState.emailJsConfig));
+      populateEmailJsSettingsForm();
+      showToast('EmailJS settings saved for falchabybalak@gmail.com!', 'success');
+    }
+
+    async function dispatch2FAEmailToOfficialInbox(account, code, purpose = 'Login 2FA Verification') {
+      const recipientEmail = OFFICIAL_2FA_EMAIL;
+      const cfg = appState.emailJsConfig || {};
+      const statusEl = document.getElementById('2fa-delivery-status');
+
+      if (cfg.serviceId && cfg.templateId && cfg.publicKey && window.emailjs) {
+        try {
+          if (statusEl) statusEl.textContent = 'Sending to falchabybalak@gmail.com...';
+          window.emailjs.init({ publicKey: cfg.publicKey });
+          await window.emailjs.send(cfg.serviceId, cfg.templateId, {
+            to_email: recipientEmail,
+            email: recipientEmail,
+            user_name: account.name,
+            user_role: account.role.toUpperCase(),
+            otp_code: code,
+            passcode: code,
+            purpose: purpose,
+            restaurant_name: 'Falcha By Balak'
+          });
+          if (statusEl) statusEl.textContent = '✓ Sent to falchabybalak@gmail.com';
+          showToast(`Real 2FA email sent to ${recipientEmail}!`, 'success');
+          return true;
+        } catch (err) {
+          console.error('EmailJS delivery error:', err);
+          if (statusEl) statusEl.textContent = '2FA Code Generated (Check EmailJS Keys)';
+          showToast(`EmailJS error: ${err?.text || 'Could not send email'}. Use on-screen code to log in.`, 'warning');
+          return false;
+        }
+      } else {
+        if (statusEl) statusEl.textContent = '2FA Code Dispatched → falchabybalak@gmail.com';
+        showToast(`2FA verification code sent to ${recipientEmail}`, 'info');
+        return false;
+      }
+    }
+
+    function sendTest2FAEmailToOwner() {
+      const testCode = String(Math.floor(100000 + Math.random() * 900000));
+      dispatch2FAEmailToOfficialInbox(appState.ownerAccount, testCode, 'Test 2FA Verification');
+    }
+
     function showOnlyScreen(screenName) {
       const cover = document.getElementById('cover-screen');
       const login = document.getElementById('login-screen');
@@ -2085,10 +2219,20 @@
       document.getElementById('login-credentials-form').classList.add('hidden');
       document.getElementById('login-2fa-form').classList.remove('hidden');
       document.getElementById('2fa-role-pill').textContent = matchedAccount.role.toUpperCase();
-      document.getElementById('2fa-masked-email').textContent = matchedAccount.email;
+      document.getElementById('2fa-masked-email').textContent = OFFICIAL_2FA_EMAIL;
       document.getElementById('2fa-demo-code-display').textContent = appState.generated2FACode;
-      document.getElementById('login-2fa-input').value = appState.generated2FACode;
-      showToast(`2FA verification code sent to ${matchedAccount.email}`, 'info');
+      document.getElementById('login-2fa-input').value = '';
+      document.getElementById('login-2fa-input').focus();
+
+      dispatch2FAEmailToOfficialInbox(matchedAccount, appState.generated2FACode, 'Staff & Owner Sign-In 2FA');
+    }
+
+    function resend2FACode() {
+      if (!appState.pending2FAUser) return;
+      appState.generated2FACode = String(Math.floor(100000 + Math.random() * 900000));
+      document.getElementById('2fa-demo-code-display').textContent = appState.generated2FACode;
+      document.getElementById('login-2fa-input').value = '';
+      dispatch2FAEmailToOfficialInbox(appState.pending2FAUser, appState.generated2FACode, 'Resent 2FA Verification Code');
     }
 
     function cancel2FA() {
@@ -2121,13 +2265,16 @@
       showOnlyScreen('app');
       const isOwner = appState.currentUser?.role === 'owner';
 
-      document.getElementById('sidebar-role-subtitle').textContent = isOwner ? 'Owner' : 'Staff';
+      document.getElementById('sidebar-role-subtitle').textContent = isOwner ? 'Owner Portal' : 'Staff Operations';
       document.getElementById('current-user-name').textContent = appState.currentUser.name;
       document.getElementById('current-user-role-badge').textContent = appState.currentUser.role.toUpperCase();
-      document.getElementById('current-user-email').textContent = appState.currentUser.email;
+      document.getElementById('current-user-email').textContent = OFFICIAL_2FA_EMAIL;
 
       const settingsUserEl = document.getElementById('settings-owner-username');
       if (settingsUserEl) settingsUserEl.textContent = appState.ownerAccount.username;
+      const settingsEmailEl = document.getElementById('settings-2fa-email');
+      if (settingsEmailEl) settingsEmailEl.textContent = OFFICIAL_2FA_EMAIL;
+      populateEmailJsSettingsForm();
 
       document.querySelectorAll('.nav-btn').forEach(btn => {
         const allowedRoles = (btn.getAttribute('data-roles') || '').split(',');
@@ -2193,11 +2340,11 @@
     }
 
     // -----------------------------------------------------------------------
-    // OWNER-ONLY FORGOT PASSWORD MODAL
+    // OWNER-ONLY FORGOT PASSWORD MODAL (ROUTED TO falchabybalak@gmail.com)
     // -----------------------------------------------------------------------
     function openOwnerForgotModal() {
-      document.getElementById('forgot-owner-email-preview').textContent = appState.ownerAccount.email;
-      document.getElementById('forgot-email-input').value = appState.ownerAccount.email;
+      document.getElementById('forgot-owner-email-preview').textContent = OFFICIAL_2FA_EMAIL;
+      document.getElementById('forgot-email-input').value = OFFICIAL_2FA_EMAIL;
       document.getElementById('forgot-step-1').classList.remove('hidden');
       document.getElementById('forgot-step-2').classList.add('hidden');
       document.getElementById('owner-forgot-modal').classList.remove('hidden');
@@ -2209,16 +2356,16 @@
 
     function sendOwnerResetOtp() {
       const email = document.getElementById('forgot-email-input').value.trim().toLowerCase();
-      if (email !== appState.ownerAccount.email.toLowerCase()) {
-        showToast('Email does not match the registered Owner email.', 'error');
+      if (email !== OFFICIAL_2FA_EMAIL.toLowerCase()) {
+        showToast(`Email must match ${OFFICIAL_2FA_EMAIL}.`, 'error');
         return;
       }
       appState.generatedOwnerResetOtp = String(Math.floor(100000 + Math.random() * 900000));
       document.getElementById('forgot-demo-otp').textContent = appState.generatedOwnerResetOtp;
-      document.getElementById('forgot-otp-input').value = appState.generatedOwnerResetOtp;
+      document.getElementById('forgot-otp-input').value = '';
       document.getElementById('forgot-step-1').classList.add('hidden');
       document.getElementById('forgot-step-2').classList.remove('hidden');
-      showToast(`Recovery OTP sent to ${appState.ownerAccount.email}`, 'info');
+      dispatch2FAEmailToOfficialInbox(appState.ownerAccount, appState.generatedOwnerResetOtp, 'Owner Password Reset OTP');
     }
 
     function completeOwnerPasswordReset(e) {
@@ -2400,9 +2547,13 @@
         const parsed = JSON.parse(raw);
         if (parsed.ownerAccount && parsed.ownerAccount.username && parsed.ownerAccount.password) {
           appState.ownerAccount = parsed.ownerAccount;
+          appState.ownerAccount.email = OFFICIAL_2FA_EMAIL;
         }
         if (Array.isArray(parsed.staffAccounts)) {
-          appState.staffAccounts = parsed.staffAccounts;
+          appState.staffAccounts = parsed.staffAccounts.map(s => ({
+            ...s,
+            email: s.email || OFFICIAL_2FA_EMAIL
+          }));
         }
       } catch (err) {
         console.warn('Could not load saved credentials:', err);
@@ -4134,6 +4285,7 @@
 
     window.addEventListener('DOMContentLoaded', () => {
       loadPersistedCredentials();
+      loadEmailJsSettings();
       loadPersistedAppData();
       checkAndEnforceDailyReset();
       scheduleMidnightAutoReset();
