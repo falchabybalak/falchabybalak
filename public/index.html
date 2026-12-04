@@ -2208,7 +2208,7 @@
       }
 
       if (!matchedAccount) {
-        showToast('Invalid username or password. Try owner / falcha@2026 or staff / staff@123.', 'error');
+        showToast('Invalid username or password.', 'error');
         return;
       }
 
@@ -2657,9 +2657,7 @@
                 <span class="font-bold text-base text-white">${cat}</span>
                 <span class="text-xs text-stone-400">(${catItems.length} items)</span>
                 ${skipsKds ? `
-                  <span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-sky-500/15 text-sky-400 border border-sky-500/30">
-                    Direct to Bill (Skips KDS)
-                  </span>
+                 
                 ` : ''}
               </div>
               <div class="flex items-center gap-2 text-xs font-semibold text-stone-300 shrink-0">
