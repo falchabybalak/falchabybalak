@@ -74,6 +74,56 @@
       }
     }
   </style>
+  <!-- MOBILE FIX: paste this whole block just ABOVE </head> -->
+<style>
+  @media screen and (max-width: 640px) {
+    /* Stop iPhone zooming in when typing */
+    input, select, textarea { font-size: 16px !important; }
+
+    /* Pop-up messages fit the screen */
+    #toast-container { left: 12px; right: 12px; }
+    #toast-container > div { max-width: 100%; }
+
+    /* Public header */
+    #cover-screen header .font-serif { font-size: 15px; }
+    #cover-screen header .tracking-widest { display: none; }
+
+    /* Hero: more room so buttons don't hit the slider dots */
+    #top { height: 600px; }
+    #hero-slide-title { font-size: 2rem; }
+
+    /* Login screen */
+    #login-screen { padding: 10px; }
+    #login-screen .p-8 { padding: 22px; }
+    #login-screen .w-28 { width: 80px; height: 80px; }
+    #login-screen .text-5xl { font-size: 2.5rem; }
+    #login-screen .gap-6 { gap: 14px; }
+    #login-screen .mt-10 { margin-top: 20px; }
+    [id="2fa-masked-email"], #login-2fa-form p span { overflow-wrap: anywhere; }
+
+    /* Show the sign-in form first */
+    #login-screen .grid > div:last-child { order: -1; }
+
+    /* App top bar and side menu */
+    #app-shell main > header { height: auto; flex-wrap: wrap; padding-top: 8px; padding-bottom: 8px; }
+    #app-shell, #app-shell aside { min-width: 0; max-width: 100vw; }
+    #sidebar-nav { -webkit-overflow-scrolling: touch; }
+    #sidebar-nav .nav-btn { flex-shrink: 0; }
+
+    /* Wide tables scroll sideways */
+    .overflow-x-auto table { min-width: 560px; }
+
+    /* Tighter cards */
+    .app-view .p-6 { padding: 16px; }
+    #tables-grid { grid-template-columns: 1fr; }
+
+    /* Tall pop-up windows can scroll */
+    #billing-modal > div, #crm-guest-modal > div, #menu-modal > div,
+    #restock-modal > div, #owner-forgot-modal > div {
+      max-height: 90vh; max-height: 90dvh; overflow-y: auto;
+    }
+  }
+</style>
 </head>
 <body class="bg-wood-950 text-stone-100 font-sans antialiased selection:bg-amberGold-500 selection:text-wood-950">
 
