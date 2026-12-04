@@ -725,7 +725,7 @@
       <div class="hidden lg:block p-4 border-t border-wood-800 space-y-3">
         <div class="bg-wood-950 rounded-xl p-3 border border-wood-800">
           <div class="flex items-center justify-between">
-            <span id="current-user-name" class="text-xs font-bold text-white">Agraj (Owner)</span>
+            <span id="current-user-name" class="text-xs font-bold text-white">Owner</span>
             <span id="current-user-role-badge" class="text-[10px] uppercase px-2 py-0.5 rounded bg-amberGold-500/20 text-amberGold-400 font-bold">OWNER</span>
           </div>
           <div id="current-user-email" class="text-[11px] text-stone-400 truncate mt-1">falchabybalak@gmail.com</div>
@@ -1266,12 +1266,12 @@
             <form onsubmit="addNewStaffAccount(event)" class="space-y-3">
               <div>
                 <label class="block text-xs text-stone-400 mb-1">Full Name</label>
-                <input id="new-staff-name" type="text" required placeholder="e.g. Sita Gurung"
+                <input id="new-staff-name" type="text" required placeholder=""
                   class="w-full bg-wood-950 border border-wood-700 rounded-xl px-3.5 py-2 text-sm text-white outline-none" />
               </div>
               <div>
                 <label class="block text-xs text-stone-400 mb-1">Staff Username</label>
-                <input id="new-staff-username" type="text" required placeholder="e.g. sita_staff"
+                <input id="new-staff-username" type="text" required placeholder=""
                   class="w-full bg-wood-950 border border-wood-700 rounded-xl px-3.5 py-2 text-sm text-white outline-none" />
               </div>
               <div>
@@ -1281,7 +1281,7 @@
               </div>
               <div>
                 <label class="block text-xs text-stone-400 mb-1">Temporary Password</label>
-                <input id="new-staff-pass" type="text" required placeholder="staff@2026"
+                <input id="new-staff-pass" type="text" required placeholder=""
                   class="w-full bg-wood-950 border border-wood-700 rounded-xl px-3.5 py-2 text-sm text-white outline-none" />
               </div>
               <button type="submit" class="w-full py-2.5 rounded-xl bg-amberGold-500 hover:bg-amberGold-400 text-wood-950 font-bold text-xs">
@@ -1725,7 +1725,7 @@
         },
         ownerAccount: {
           id: 'owner-1',
-          name: 'Agraj (Owner)',
+          name: 'Owner',
           username: 'owner',
           password: 'falcha@2026',
           email: OFFICIAL_2FA_EMAIL,
@@ -4323,7 +4323,7 @@
 
     if (!window.emailjs || Object.values(EMAILJS_FIXED).some(v => !v || v.startsWith('YOUR_'))) {
       setStatus('Email not set up');
-      showToast('Email is not set up. Add your EmailJS keys in the code.', 'error');
+      showToast('Email is not set up.', 'error');
       return false;
     }
 
@@ -4340,7 +4340,7 @@
         restaurant_name: 'Falcha By Balak'
       }, { publicKey: EMAILJS_FIXED.publicKey });
       setStatus('Sent to ' + OFFICIAL_2FA_EMAIL);
-      showToast('Code sent. Check your inbox and spam folder.', 'success');
+      showToast('Code sent. Check your inbox.', 'success');
       return true;
     } catch (err) {
       console.error('EmailJS error:', err);
