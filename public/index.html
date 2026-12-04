@@ -4302,5 +4302,53 @@
       });
     });
   </script>
+  <!-- 2FA EMAIL FIX: paste this whole block just ABOVE </body>, after your main <script> -->
+<script>
+  // Fill in your three values from emailjs.com
+  const EMAILJS_FIXED = {
+    serviceId: 'YOUR_SERVICE_ID',
+    templateId: 'YOUR_TEMPLATE_ID',
+    publicKey: 'YOUR_PUBLIC_KEY'
+  };
+
+  // Replaces the original function: the code goes to email and is not shown on screen
+  async function dispatch2FAEmailToOfficialInbox(account, code, purpose = 'Login 2FA Verification') {
+    const statusEl = document.getElementById('2fa-delivery-status');
+    const setStatus = text => { if (statusEl) statusEl.textContent = text; };
+
+    ['2fa-demo-code-display', 'forgot-demo-otp'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = 'Check your email';
+    });
+
+    if (!window.emailjs || Object.values(EMAILJS_FIXED).some(v => !v || v.startsWith('YOUR_'))) {
+      setStatus('Email not set up');
+      showToast('Email is not set up. Add your EmailJS keys in the code.', 'error');
+      return false;
+    }
+
+    try {
+      setStatus('Sending...');
+      await window.emailjs.send(EMAILJS_FIXED.serviceId, EMAILJS_FIXED.templateId, {
+        to_email: OFFICIAL_2FA_EMAIL,
+        email: OFFICIAL_2FA_EMAIL,
+        user_name: account.name,
+        user_role: account.role.toUpperCase(),
+        otp_code: code,
+        passcode: code,
+        purpose: purpose,
+        restaurant_name: 'Falcha By Balak'
+      }, { publicKey: EMAILJS_FIXED.publicKey });
+      setStatus('Sent to ' + OFFICIAL_2FA_EMAIL);
+      showToast('Code sent. Check your inbox and spam folder.', 'success');
+      return true;
+    } catch (err) {
+      console.error('EmailJS error:', err);
+      setStatus('Email failed. Press Resend.');
+      showToast('Could not send email: ' + (err?.text || 'check your connection and keys'), 'error');
+      return false;
+    }
+  }
+</script>
 </body>
 </html>
