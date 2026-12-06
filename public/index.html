@@ -4495,5 +4495,1751 @@
     else window.addEventListener('load', startSync);
   }
 </script>
+<!-- MENU QR + EDIT FIX: paste this whole block just ABOVE </body>, after your other blocks -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+(function () {
+  const SITE_URL_KEY = 'falcha_rms_site_url_v1';
+
+  // Inventory names the order system uses to deduct stock automatically
+  const LINKED_INVENTORY_NAMES = [
+    'Buff Meat (Boneless)', 'Chicken Breast & Thigh', 'Momo Flour & Wrappers',
+    'Gorkha Strong Beer (650ml)', 'Old Durbar / 8848 / Signature', 'Surya & Shikhar Smokes'
+  ];
+
+  function esc(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function isOwner() {
+    return appState.currentUser && appState.currentUser.role === 'owner';
+  }
+
+  // ---------------------------------------------------------------------
+  // QR CODES
+  // ---------------------------------------------------------------------
+  function getSiteUrl() {
+    let saved = '';
+    try { saved = localStorage.getItem(SITE_URL_KEY) || ''; } catch (e) {}
+    const base = (saved || (location.origin + location.pathname)).trim();
+    return base.split('?')[0].split('#')[0];
+  }
+
+  function menuLink() { return getSiteUrl() + '?menu=1'; }
+  function tableLink(tableId) { return getSiteUrl() + '?table=' + encodeURIComponent(tableId); }
+
+  function qrItems() {
+    return [{ label: 'Full Menu', url: menuLink() }].concat(
+      appState.tables.map(function (t) { return { label: t.name, url: tableLink(t.id) }; })
+    );
+  }
+
+  // Draws a QR code on a hidden canvas and returns the canvas
+  function qrCanvas(url, size) {
+    const tmp = document.createElement('div');
+    tmp.style.cssText = 'position:fixed;left:-9999px;top:0;';
+    document.body.appendChild(tmp);
+    new QRCode(tmp, {
+      text: url, width: size, height: size,
+      colorDark: '#000000', colorLight: '#ffffff',
+      correctLevel: QRCode.CorrectLevel.M
+    });
+    const canvas = tmp.querySelector('canvas');
+    document.body.removeChild(tmp);
+    return canvas;
+  }
+
+  // QR code with a white border and a caption, ready to download or print
+  function composeQrImage(url, label, size) {
+    const qr = qrCanvas(url, size);
+    const pad = 28, textH = 64;
+    const out = document.createElement('canvas');
+    out.width = size + pad * 2;
+    out.height = size + pad + textH;
+    const ctx = out.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, out.width, out.height);
+    ctx.drawImage(qr, pad, pad, size, size);
+    ctx.fillStyle = '#111111';
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 22px Arial, sans-serif';
+    ctx.fillText('Falcha By Balak - ' + label, out.width / 2, size + pad + 28);
+    ctx.font = '15px Arial, sans-serif';
+    ctx.fillStyle = '#444444';
+    ctx.fillText('Scan to view the menu and order', out.width / 2, size + pad + 50);
+    return out;
+  }
+
+  function downloadQrPng(url, label) {
+    if (typeof QRCode === 'undefined') { showToast('QR library did not load. Refresh and try again.', 'error'); return; }
+    const out = composeQrImage(url, label, 480);
+    const a = document.createElement('a');
+    a.href = out.toDataURL('image/png');
+    a.download = 'falcha-qr-' + label.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.png';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }
+
+  function printAllQrCodes() {
+    if (typeof QRCode === 'undefined') { showToast('QR library did not load. Refresh and try again.', 'error'); return; }
+    const w = window.open('', '_blank', 'width=900,height=700');
+    if (!w) { showToast('Allow pop-ups to print the QR codes.', 'warning'); return; }
+    const cards = qrItems().map(function (it) {
+      return '<div class="card"><img src="' + composeQrImage(it.url, it.label, 360).toDataURL('image/png') + '" /></div>';
+    }).join('');
+    w.document.write(
+      '<html><head><title>Falcha By Balak - QR Codes</title><style>' +
+      'body{font-family:Arial,sans-serif;margin:16px}' +
+      '.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}' +
+      '.card{border:1px dashed #999;padding:8px;text-align:center;page-break-inside:avoid}' +
+      '.card img{width:100%;max-width:340px}' +
+      '</style></head><body><div class="grid">' + cards + '</div></body></html>'
+    );
+    w.document.close();
+    w.focus();
+    setTimeout(function () { w.print(); }, 500);
+  }
+
+  function saveQrSiteUrl() {
+    const input = document.getElementById('qr-site-url');
+    const value = (input.value || '').trim();
+    if (!/^https?:\/\//i.test(value)) {
+      showToast('Enter the full address, starting with https://', 'error');
+      return;
+    }
+    try { localStorage.setItem(SITE_URL_KEY, value.split('?')[0].split('#')[0]); } catch (e) {}
+    input.value = getSiteUrl();
+    qrBuiltFor = '';
+    buildQrCodes();
+    showToast('QR codes updated with the new website address.', 'success');
+  }
+
+  let qrBuiltFor = '';
+  function buildQrCodes() {
+    const grid = document.getElementById('qr-codes-grid');
+    if (!grid) return;
+
+    const signature = getSiteUrl() + '|' + appState.tables.map(function (t) { return t.id; }).join(',');
+    if (signature === qrBuiltFor && grid.children.length) return;
+
+    if (typeof QRCode === 'undefined') {
+      grid.innerHTML = '<div class="col-span-full text-xs text-terracotta-400">The QR library could not load. Check your internet connection and refresh.</div>';
+      qrBuiltFor = '';
+      return;
+    }
+    qrBuiltFor = signature;
+    grid.innerHTML = '';
+
+    qrItems().forEach(function (it) {
+      const card = document.createElement('div');
+      card.className = 'bg-wood-950 border border-wood-800 rounded-xl p-3 text-center space-y-2';
+
+      const box = document.createElement('div');
+      box.className = 'inline-block bg-white p-2 rounded-lg';
+      const holder = document.createElement('div');
+      box.appendChild(holder);
+      new QRCode(holder, {
+        text: it.url, width: 132, height: 132,
+        colorDark: '#000000', colorLight: '#ffffff',
+        correctLevel: QRCode.CorrectLevel.M
+      });
+
+      const title = document.createElement('div');
+      title.className = 'text-xs font-bold text-white';
+      title.textContent = it.label;
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'w-full py-1.5 rounded-lg bg-wood-800 hover:bg-amberGold-500 hover:text-wood-950 text-[11px] font-bold transition-all';
+      btn.textContent = 'Download PNG';
+      btn.addEventListener('click', function () { downloadQrPng(it.url, it.label); });
+
+      card.appendChild(box);
+      card.appendChild(title);
+      card.appendChild(btn);
+      grid.appendChild(card);
+    });
+  }
+
+  function injectQrSection() {
+    const view = document.getElementById('view-menu');
+    if (!view || document.getElementById('qr-codes-card')) return;
+
+    const wrap = document.createElement('div');
+    wrap.innerHTML =
+      '<div id="qr-codes-card" class="glass-panel rounded-2xl p-6 border border-amberGold-500/30 space-y-5">' +
+        '<div class="flex flex-col lg:flex-row lg:items-start justify-between gap-4">' +
+          '<div>' +
+            '<span class="px-2.5 py-0.5 rounded-full bg-amberGold-500/20 text-amberGold-400 text-[10px] font-bold uppercase tracking-wider">Customer QR Codes</span>' +
+            '<h3 class="font-serif text-xl font-bold text-white mt-1">Menu &amp; Table QR Codes</h3>' +
+            '<p class="text-xs text-stone-400 mt-0.5">Customers scan, see the menu and order straight to the kitchen. Print the table QR codes and place one on each table.</p>' +
+          '</div>' +
+          '<button type="button" onclick="printAllQrCodes()" class="px-4 py-2.5 rounded-xl bg-amberGold-500 hover:bg-amberGold-400 text-wood-950 font-bold text-xs shadow-lg self-start">Print All QR Codes</button>' +
+        '</div>' +
+        '<div>' +
+          '<label class="block text-xs text-stone-400 mb-1">Website address inside the QR codes</label>' +
+          '<div class="flex flex-col sm:flex-row gap-2">' +
+            '<input id="qr-site-url" type="url" placeholder="https://your-site.onrender.com" class="flex-1 bg-wood-950 border border-wood-700 focus:border-amberGold-500 rounded-xl px-3.5 py-2 text-xs text-white outline-none" />' +
+            '<button type="button" onclick="saveQrSiteUrl()" class="px-4 py-2 rounded-xl bg-wood-800 hover:bg-wood-700 text-xs font-semibold text-stone-200">Update QR</button>' +
+          '</div>' +
+          '<p class="text-[11px] text-stone-500 mt-1">Use your live website address (the one customers can open on their phones), not a localhost or file address.</p>' +
+        '</div>' +
+        '<div id="qr-codes-grid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-4"></div>' +
+      '</div>';
+
+    const card = wrap.firstElementChild;
+    if (view.firstElementChild) view.firstElementChild.insertAdjacentElement('afterend', card);
+    else view.appendChild(card);
+    document.getElementById('qr-site-url').value = getSiteUrl();
+  }
+
+  // Opening a QR link (?menu=1 or ?table=T3) shows the customer order screen
+  function handleDeepLink() {
+    const params = new URLSearchParams(location.search);
+    const table = params.get('table');
+    if (!table && !params.has('menu')) return;
+    openPublicQrMenu();
+    if (table) {
+      const sel = document.getElementById('qr-table-select');
+      if (sel && Array.prototype.some.call(sel.options, function (o) { return o.value === table; })) sel.value = table;
+    }
+  }
+
+  // Keep the customer's chosen table when the screen refreshes after a sync
+  const originalPopulate = window.populateTableDropdowns;
+  window.populateTableDropdowns = function () {
+    const qrSelect = document.getElementById('qr-table-select');
+    const keep = qrSelect ? qrSelect.value : '';
+    originalPopulate();
+    if (qrSelect && keep && Array.prototype.some.call(qrSelect.options, function (o) { return o.value === keep; })) {
+      qrSelect.value = keep;
+    }
+  };
+
+  // ---------------------------------------------------------------------
+  // EDIT MENU ITEMS
+  // ---------------------------------------------------------------------
+  function openMenuEditModal(itemId) {
+    if (!isOwner()) { showToast('Only the Owner can edit the menu.', 'error'); return; }
+    const item = appState.menuItems.find(function (m) { return m.id === itemId; });
+    if (!item) return;
+
+    const cats = MENU_CATEGORIES_ORDER.concat(
+      Array.from(new Set(appState.menuItems.map(function (m) { return m.category; })
+        .filter(function (c) { return MENU_CATEGORIES_ORDER.indexOf(c) === -1; })))
+    );
+    document.getElementById('edit-menu-cat').innerHTML = cats.map(function (c) {
+      return '<option value="' + esc(c) + '">' + esc(c) + (KDS_SKIP_CATEGORIES.indexOf(c) !== -1 ? ' (Direct Bill)' : ' (KDS)') + '</option>';
+    }).join('');
+
+    document.getElementById('edit-menu-id').value = item.id;
+    document.getElementById('edit-menu-name').value = item.name;
+    document.getElementById('edit-menu-cat').value = item.category;
+    document.getElementById('edit-menu-price').value = item.price;
+    document.getElementById('edit-menu-desc').value = item.desc || '';
+    document.getElementById('menu-edit-modal').classList.remove('hidden');
+  }
+
+  function closeMenuEditModal() {
+    document.getElementById('menu-edit-modal').classList.add('hidden');
+  }
+
+  function saveMenuEdit(e) {
+    e.preventDefault();
+    if (!isOwner()) return;
+    const item = appState.menuItems.find(function (m) { return m.id === document.getElementById('edit-menu-id').value; });
+    if (!item) return;
+
+    const name = document.getElementById('edit-menu-name').value.trim();
+    const price = Number(document.getElementById('edit-menu-price').value);
+    if (!name || isNaN(price) || price < 0) { showToast('Enter a name and a valid price.', 'error'); return; }
+
+    item.name = name;
+    item.category = document.getElementById('edit-menu-cat').value;
+    item.price = price;
+    item.desc = document.getElementById('edit-menu-desc').value.trim();
+    appState.expandedAdminCategories[item.category] = true;
+
+    closeMenuEditModal();
+    renderAll();
+    renderCoverMenu();
+    showToast('Updated "' + name + '".', 'success');
+  }
+
+  function renderAdminMenuWithEdit() {
+    const container = document.getElementById('admin-menu-list');
+    if (!container) return;
+
+    const allCategories = MENU_CATEGORIES_ORDER.filter(function (c) {
+      return appState.menuItems.some(function (m) { return m.category === c; });
+    }).concat(Array.from(new Set(appState.menuItems.map(function (m) { return m.category; })
+      .filter(function (c) { return MENU_CATEGORIES_ORDER.indexOf(c) === -1; }))));
+
+    container.innerHTML = allCategories.map(function (cat) {
+      const catItems = appState.menuItems.filter(function (m) { return m.category === cat; });
+      const isExpanded = Boolean(appState.expandedAdminCategories[cat]);
+      const skipsKds = KDS_SKIP_CATEGORIES.indexOf(cat) !== -1;
+      const icon = CATEGORY_ICONS[cat] || '🍽️';
+      const safeCat = cat.replace(/'/g, "\\'");
+
+      const rows = isExpanded ? (
+        '<div class="px-6 pb-5 pt-3 border-t border-[#2a1f18] bg-[#150f0c] divide-y divide-wood-800/60">' +
+        catItems.map(function (item) {
+          return '<div class="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">' +
+            '<div>' +
+              '<div class="font-bold text-sm text-white">' + esc(item.name) + '</div>' +
+              '<div class="text-xs text-stone-400">' + esc(item.desc) + '</div>' +
+            '</div>' +
+            '<div class="flex items-center gap-3 self-end sm:self-center">' +
+              '<div class="flex items-center gap-1.5 bg-wood-950 border border-wood-700 rounded-lg px-2.5 py-1">' +
+                '<span class="text-xs text-stone-400">Rs.</span>' +
+                '<input type="number" min="0" value="' + esc(item.price) + '" onchange="updateMenuItemPrice(\'' + item.id + '\', this.value)" class="w-16 bg-transparent font-mono font-bold text-xs text-amberGold-400 outline-none text-right" />' +
+              '</div>' +
+              '<button type="button" onclick="openMenuEditModal(\'' + item.id + '\')" class="px-3 py-1.5 rounded-lg bg-sky-600/20 hover:bg-sky-600 border border-sky-500/40 text-sky-300 hover:text-white text-xs font-semibold transition-all">Edit</button>' +
+              '<button type="button" onclick="deleteMenuItem(\'' + item.id + '\')" class="px-3 py-1.5 rounded-lg bg-terracotta-600/20 hover:bg-terracotta-600 text-terracotta-300 hover:text-white text-xs font-semibold transition-all">Remove</button>' +
+            '</div>' +
+          '</div>';
+        }).join('') +
+        '</div>'
+      ) : '';
+
+      return '<div class="rounded-2xl bg-[#19130f] border border-[#2f231b] overflow-hidden transition-all">' +
+        '<button type="button" onclick="toggleAdminCategoryAccordion(\'' + safeCat + '\')" class="w-full px-6 py-4 flex items-center justify-between gap-4 hover:bg-[#221914] transition-colors text-left">' +
+          '<div class="flex items-center gap-4">' +
+            '<div class="w-11 h-11 rounded-xl bg-amberGold-500 text-wood-950 flex items-center justify-center text-xl shadow shrink-0">' + icon + '</div>' +
+            '<div>' +
+              '<div class="font-bold text-base text-white">' + esc(cat) + '</div>' +
+              '<div class="text-xs text-stone-400 mt-0.5">' + catItems.length + ' menu item' + (catItems.length === 1 ? '' : 's') + ' configured • ' + (skipsKds ? 'Direct to Bill (Skips KDS)' : 'Routes to Kitchen KDS') + '</div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="flex items-center gap-2 text-xs font-bold text-amberGold-400 shrink-0">' +
+            '<span>' + (isExpanded ? 'Click to Collapse' : 'Click to Expand') + '</span>' +
+            '<span class="transition-transform ' + (isExpanded ? 'rotate-180' : '') + '">⌄</span>' +
+          '</div>' +
+        '</button>' + rows +
+      '</div>';
+    }).join('');
+
+    buildQrCodes();
+  }
+
+  // ---------------------------------------------------------------------
+  // EDIT INVENTORY
+  // ---------------------------------------------------------------------
+  function openInventoryEditModal(invId) {
+    if (!isOwner()) { showToast('Only the Owner can edit inventory items.', 'error'); return; }
+    const item = appState.inventory.find(function (i) { return i.id === invId; });
+    if (!item) return;
+
+    document.getElementById('edit-inv-id').value = item.id;
+    document.getElementById('edit-inv-name').value = item.name;
+    document.getElementById('edit-inv-stock').value = item.stock;
+    document.getElementById('edit-inv-unit').value = item.unit;
+    document.getElementById('edit-inv-min').value = item.min;
+    document.getElementById('edit-inv-cost').value = item.cost;
+    document.getElementById('edit-inv-warning').classList.toggle('hidden', LINKED_INVENTORY_NAMES.indexOf(item.name) === -1);
+    document.getElementById('inventory-edit-modal').classList.remove('hidden');
+  }
+
+  function closeInventoryEditModal() {
+    document.getElementById('inventory-edit-modal').classList.add('hidden');
+  }
+
+  function saveInventoryEdit(e) {
+    e.preventDefault();
+    if (!isOwner()) return;
+    const item = appState.inventory.find(function (i) { return i.id === document.getElementById('edit-inv-id').value; });
+    if (!item) return;
+
+    const name = document.getElementById('edit-inv-name').value.trim();
+    const stock = Number(document.getElementById('edit-inv-stock').value);
+    const unit = document.getElementById('edit-inv-unit').value.trim();
+    const min = Number(document.getElementById('edit-inv-min').value);
+    const cost = Number(document.getElementById('edit-inv-cost').value);
+
+    if (!name || !unit || [stock, min, cost].some(function (n) { return isNaN(n) || n < 0; })) {
+      showToast('Fill in all fields with valid numbers.', 'error');
+      return;
+    }
+    const duplicate = appState.inventory.some(function (i) {
+      return i.id !== item.id && i.name.toLowerCase() === name.toLowerCase();
+    });
+    if (duplicate) { showToast('Another inventory item already has that name.', 'error'); return; }
+
+    const brokeLink = LINKED_INVENTORY_NAMES.indexOf(item.name) !== -1 && item.name !== name;
+
+    item.name = name;
+    item.stock = stock;
+    item.unit = unit;
+    item.min = min;
+    item.cost = cost;
+
+    closeInventoryEditModal();
+    renderAll();
+    showToast(
+      brokeLink
+        ? 'Saved. Automatic stock deduction stopped for this item because its name changed.'
+        : 'Updated "' + name + '".',
+      brokeLink ? 'warning' : 'success'
+    );
+  }
+
+  function renderInventoryWithEdit() {
+    const tbody = document.getElementById('inventory-table-body');
+    const lowBadge = document.getElementById('inv-low-badge');
+    const lowCount = appState.inventory.filter(function (i) { return i.stock <= i.min; }).length;
+
+    if (lowBadge) {
+      lowBadge.textContent = String(lowCount);
+      lowBadge.classList.toggle('hidden', lowCount === 0);
+    }
+    if (!tbody) return;
+
+    const owner = isOwner();
+    tbody.innerHTML = appState.inventory.map(function (item) {
+      const isLow = item.stock <= item.min;
+      return '<tr class="hover:bg-wood-900/40 text-xs">' +
+        '<td class="py-3 px-3 font-semibold text-white">' + esc(item.name) + '</td>' +
+        '<td class="py-3 px-3 font-mono ' + (isLow ? 'text-terracotta-400 font-bold' : 'text-stone-200') + '">' + esc(item.stock) + ' ' + esc(item.unit) + '</td>' +
+        '<td class="py-3 px-3 font-mono text-stone-400">' + esc(item.min) + ' ' + esc(item.unit) + '</td>' +
+        '<td class="py-3 px-3 font-mono text-stone-300">Rs. ' + esc(item.cost) + '</td>' +
+        '<td class="py-3 px-3"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ' +
+          (isLow ? 'bg-terracotta-500/20 text-terracotta-400' : 'bg-emerald-500/20 text-emerald-400') + '">' +
+          (isLow ? 'Low Stock' : 'In Stock') + '</span></td>' +
+        '<td class="py-3 px-3 text-right"><div class="inline-flex items-center justify-end gap-2">' +
+          '<button type="button" onclick="quickRestockItem(\'' + item.id + '\', 5)" class="px-2.5 py-1 rounded-lg bg-wood-800 hover:bg-amberGold-500 hover:text-wood-950 font-bold transition-colors">+5 ' + esc(item.unit) + '</button>' +
+          (owner ? '<button type="button" onclick="openInventoryEditModal(\'' + item.id + '\')" class="px-2.5 py-1 rounded-lg bg-sky-600/20 hover:bg-sky-600 border border-sky-500/40 text-sky-300 hover:text-white font-semibold transition-colors">Edit</button>' : '') +
+          '<button type="button" onclick="removeInventoryItem(\'' + item.id + '\')" class="px-2.5 py-1 rounded-lg bg-terracotta-600/20 hover:bg-terracotta-600 border border-terracotta-500/40 text-terracotta-300 hover:text-white font-semibold transition-colors">Remove</button>' +
+        '</div></td>' +
+      '</tr>';
+    }).join('');
+  }
+
+  // ---------------------------------------------------------------------
+  // EDIT POP-UP WINDOWS
+  // ---------------------------------------------------------------------
+  function injectModals() {
+    if (document.getElementById('menu-edit-modal')) return;
+    document.body.insertAdjacentHTML('beforeend',
+      '<div id="menu-edit-modal" class="fixed inset-0 z-[75] hidden bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">' +
+        '<div class="w-full max-w-md glass-panel rounded-2xl border border-wood-700 p-6 space-y-4 max-h-[90vh] overflow-y-auto">' +
+          '<div class="flex items-center justify-between border-b border-wood-800 pb-3">' +
+            '<h3 class="font-serif text-lg font-bold text-white">Edit Menu Item</h3>' +
+            '<button type="button" onclick="closeMenuEditModal()" class="text-stone-400 hover:text-white text-xl">&times;</button>' +
+          '</div>' +
+          '<form onsubmit="saveMenuEdit(event)" class="space-y-3 text-xs">' +
+            '<input type="hidden" id="edit-menu-id" />' +
+            '<div><label class="block text-stone-400 mb-1">Item Name</label>' +
+              '<input id="edit-menu-name" type="text" required class="w-full bg-wood-950 border border-wood-700 rounded-xl px-3.5 py-2 text-sm text-white outline-none" /></div>' +
+            '<div class="grid grid-cols-2 gap-3">' +
+              '<div><label class="block text-stone-400 mb-1">Category</label>' +
+                '<select id="edit-menu-cat" class="w-full bg-wood-950 border border-wood-700 rounded-xl px-3 py-2 text-sm text-white outline-none"></select></div>' +
+              '<div><label class="block text-stone-400 mb-1">Price (Rs.)</label>' +
+                '<input id="edit-menu-price" type="number" min="0" required class="w-full bg-wood-950 border border-wood-700 rounded-xl px-3.5 py-2 text-sm text-white outline-none" /></div>' +
+            '</div>' +
+            '<div><label class="block text-stone-400 mb-1">Description</label>' +
+              '<input id="edit-menu-desc" type="text" class="w-full bg-wood-950 border border-wood-700 rounded-xl px-3.5 py-2 text-sm text-white outline-none" /></div>' +
+            '<button type="submit" class="w-full py-2.5 rounded-xl bg-amberGold-500 hover:bg-amberGold-400 text-wood-950 font-bold text-xs">Save Changes</button>' +
+          '</form>' +
+        '</div>' +
+      '</div>' +
+
+      '<div id="inventory-edit-modal" class="fixed inset-0 z-[75] hidden bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">' +
+        '<div class="w-full max-w-md glass-panel rounded-2xl border border-wood-700 p-6 space-y-4 max-h-[90vh] overflow-y-auto">' +
+          '<div class="flex items-center justify-between border-b border-wood-800 pb-3">' +
+            '<h3 class="font-serif text-lg font-bold text-white">Edit Inventory Item</h3>' +
+            '<button type="button" onclick="closeInventoryEditModal()" class="text-stone-400 hover:text-white text-xl">&times;</button>' +
+          '</div>' +
+          '<form onsubmit="saveInventoryEdit(event)" class="space-y-3 text-xs">' +
+            '<input type="hidden" id="edit-inv-id" />' +
+            '<div><label class="block text-stone-400 mb-1">Ingredient / Beverage Name</label>' +
+              '<input id="edit-inv-name" type="text" required class="w-full bg-wood-950 border border-wood-700 rounded-xl px-3.5 py-2 text-sm text-white outline-none" /></div>' +
+            '<div id="edit-inv-warning" class="hidden p-2.5 rounded-lg bg-amberGold-500/10 border border-amberGold-500/30 text-[11px] text-amberGold-300">' +
+              'This item is linked to automatic stock deduction when orders are placed. If you change its name, the automatic deduction stops for it.' +
+            '</div>' +
+            '<div class="grid grid-cols-2 gap-3">' +
+              '<div><label class="block text-stone-400 mb-1">Current Stock</label>' +
+                '<input id="edit-inv-stock" type="number" min="0" step="any" required class="w-full bg-wood-950 border border-wood-700 rounded-xl px-3.5 py-2 text-sm text-white outline-none" /></div>' +
+              '<div><label class="block text-stone-400 mb-1">Unit</label>' +
+                '<input id="edit-inv-unit" type="text" required class="w-full bg-wood-950 border border-wood-700 rounded-xl px-3.5 py-2 text-sm text-white outline-none" /></div>' +
+            '</div>' +
+            '<div class="grid grid-cols-2 gap-3">' +
+              '<div><label class="block text-stone-400 mb-1">Min Alert Level</label>' +
+                '<input id="edit-inv-min" type="number" min="0" step="any" required class="w-full bg-wood-950 border border-wood-700 rounded-xl px-3.5 py-2 text-sm text-white outline-none" /></div>' +
+              '<div><label class="block text-stone-400 mb-1">Unit Cost (Rs.)</label>' +
+                '<input id="edit-inv-cost" type="number" min="0" step="any" required class="w-full bg-wood-950 border border-wood-700 rounded-xl px-3.5 py-2 text-sm text-white outline-none" /></div>' +
+            '</div>' +
+            '<button type="submit" class="w-full py-2.5 rounded-xl bg-amberGold-500 hover:bg-amberGold-400 text-wood-950 font-bold text-xs">Save Changes</button>' +
+          '</form>' +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  // ---------------------------------------------------------------------
+  // HOOK EVERYTHING IN
+  // ---------------------------------------------------------------------
+  Object.assign(window, {
+    openMenuEditModal: openMenuEditModal,
+    closeMenuEditModal: closeMenuEditModal,
+    saveMenuEdit: saveMenuEdit,
+    openInventoryEditModal: openInventoryEditModal,
+    closeInventoryEditModal: closeInventoryEditModal,
+    saveInventoryEdit: saveInventoryEdit,
+    printAllQrCodes: printAllQrCodes,
+    saveQrSiteUrl: saveQrSiteUrl
+  });
+  window.renderAdminMenu = renderAdminMenuWithEdit;
+  window.renderInventory = renderInventoryWithEdit;
+
+  injectModals();
+  injectQrSection();
+  window.addEventListener('load', function () { setTimeout(handleDeepLink, 300); });
+})();
+</script>
+<!-- STOCK LINK FIX: paste this whole block just ABOVE </body>, AFTER the menu-qr-edit-fix block -->
+<script>
+(function () {
+  if (!document.getElementById('menu-edit-modal') || typeof window.openMenuEditModal !== 'function') {
+    console.warn('Stock link fix needs the menu-qr-edit-fix block above it.');
+    window.addEventListener('load', function () {
+      showToast('Stock link fix: paste the menu-qr-edit-fix block first.', 'error');
+    });
+    return;
+  }
+
+  function esc(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function isOwner() {
+    return appState.currentUser && appState.currentUser.role === 'owner';
+  }
+
+  // ---------------------------------------------------------------------
+  // WHICH INVENTORY EACH MENU ITEM USES
+  // A menu item can have stockLinks = [{ invId, qty }]. Items with no saved
+  // links keep the old built-in rules (buff, chicken, momo, Gorkha, 8848, smokes).
+  // ---------------------------------------------------------------------
+  function invIdByName(name) {
+    const inv = appState.inventory.find(function (i) { return i.name === name; });
+    return inv ? inv.id : null;
+  }
+
+  function defaultLinks(item) {
+    const n = String(item.name || '').toLowerCase();
+    const out = [];
+    function add(invName, qty) {
+      const id = invIdByName(invName);
+      if (id) out.push({ invId: id, qty: qty });
+    }
+    if (n.indexOf('buff') !== -1) add('Buff Meat (Boneless)', 0.25);
+    if (n.indexOf('chicken') !== -1) add('Chicken Breast & Thigh', 0.25);
+    if (n.indexOf('momo') !== -1) add('Momo Flour & Wrappers', 0.15);
+    if (n.indexOf('gorkha') !== -1) add('Gorkha Strong Beer (650ml)', 1);
+    if (n.indexOf('8848') !== -1 || n.indexOf('mustang') !== -1) add('Old Durbar / 8848 / Signature', 0.1);
+    if (item.category === 'Smokes') add('Surya & Shikhar Smokes', 0.05);
+    return out;
+  }
+
+  function effectiveLinks(item) {
+    return Array.isArray(item.stockLinks) ? item.stockLinks : defaultLinks(item);
+  }
+
+  function hasLiveLinks(item) {
+    return effectiveLinks(item).some(function (l) {
+      return appState.inventory.some(function (i) { return i.id === l.invId; });
+    });
+  }
+
+  // ---------------------------------------------------------------------
+  // REDUCE STOCK WHEN AN ORDER IS PLACED (staff orders AND customer QR orders)
+  // ---------------------------------------------------------------------
+  function applyStockDeduction(cartItems) {
+    const used = {};
+    cartItems.forEach(function (ci) {
+      const menuItem = appState.menuItems.find(function (m) { return m.id === ci.id; });
+      if (!menuItem) return;
+      effectiveLinks(menuItem).forEach(function (l) {
+        used[l.invId] = (used[l.invId] || 0) + Number(l.qty) * ci.qty;
+      });
+    });
+
+    const changed = [], low = [], out = [];
+    Object.keys(used).forEach(function (id) {
+      const inv = appState.inventory.find(function (i) { return i.id === id; });
+      if (!inv) return;
+      const before = inv.stock;
+      inv.stock = Math.max(0, Number((inv.stock - used[id]).toFixed(3)));
+      changed.push(inv.name + ' -' + Number(used[id].toFixed(2)));
+      if (inv.stock === 0) out.push(inv.name);
+      else if (inv.stock <= inv.min && before > inv.min) low.push(inv.name);
+    });
+    if (!changed.length) return;
+
+    renderAll();
+    showToast('Stock updated: ' + changed.slice(0, 3).join(', ') +
+      (changed.length > 3 ? ' +' + (changed.length - 3) + ' more' : ''), 'info');
+    if (out.length) showToast('Out of stock: ' + out.join(', '), 'error');
+    else if (low.length) showToast('Low stock: ' + low.join(', '), 'warning');
+  }
+
+  // The old built-in deduction is replaced by the links above
+  window.deductStock = function () {};
+
+  const originalPlace = window.placeOrderAndSendKOT;
+  window.placeOrderAndSendKOT = function () {
+    const cart = appState.posCart.map(function (i) { return { id: i.id, name: i.name, qty: i.qty }; });
+    originalPlace();
+    if (cart.length) applyStockDeduction(cart);
+  };
+
+  const originalQrSubmit = window.submitQrCustomerOrder;
+  window.submitQrCustomerOrder = function () {
+    const cart = appState.qrCart.map(function (i) { return { id: i.id, name: i.name, qty: i.qty }; });
+    const sel = document.getElementById('qr-table-select');
+    const tableOk = sel && appState.tables.some(function (t) { return t.id === sel.value; });
+    originalQrSubmit();
+    if (cart.length && tableOk) applyStockDeduction(cart);
+  };
+
+  // ---------------------------------------------------------------------
+  // "STOCK USED PER ORDER" SECTION INSIDE THE MENU EDIT POP-UP
+  // ---------------------------------------------------------------------
+  function stockRowHtml(link) {
+    const opts = appState.inventory.map(function (i) {
+      return '<option value="' + esc(i.id) + '"' + (i.id === link.invId ? ' selected' : '') + '>' +
+        esc(i.name) + ' (' + esc(i.unit) + ')</option>';
+    }).join('');
+    return '<div class="stock-row flex items-center gap-2">' +
+      '<select class="stock-row-inv flex-1 min-w-0 bg-wood-950 border border-wood-700 rounded-lg px-2 py-1.5 text-xs text-white outline-none">' + opts + '</select>' +
+      '<input class="stock-row-qty w-20 bg-wood-950 border border-wood-700 rounded-lg px-2 py-1.5 text-xs text-white outline-none text-right" type="number" min="0" step="any" value="' + esc(link.qty) + '" title="Amount used per order" />' +
+      '<button type="button" onclick="this.closest(\'.stock-row\').remove()" class="w-7 h-7 rounded-lg bg-terracotta-600/20 hover:bg-terracotta-600 text-terracotta-300 hover:text-white text-xs shrink-0">✕</button>' +
+    '</div>';
+  }
+
+  function addMenuStockLinkRow() {
+    if (!appState.inventory.length) {
+      showToast('Add an inventory item first, or tick "Create a new inventory item".', 'warning');
+      return;
+    }
+    document.getElementById('edit-menu-stock-rows').insertAdjacentHTML(
+      'beforeend', stockRowHtml({ invId: appState.inventory[0].id, qty: 1 })
+    );
+  }
+
+  function readStockRows() {
+    return Array.prototype.map.call(
+      document.querySelectorAll('#edit-menu-stock-rows .stock-row'),
+      function (r) {
+        return {
+          invId: r.querySelector('.stock-row-inv').value,
+          qty: Number(r.querySelector('.stock-row-qty').value)
+        };
+      }
+    ).filter(function (l) { return l.invId && l.qty > 0; });
+  }
+
+  function injectStockSection() {
+    if (document.getElementById('edit-menu-stock-section')) return;
+    const form = document.querySelector('#menu-edit-modal form');
+    const submit = form && form.querySelector('button[type="submit"]');
+    if (!submit) return;
+
+    const wrap = document.createElement('div');
+    wrap.innerHTML =
+      '<div id="edit-menu-stock-section" class="space-y-2 pt-3 border-t border-wood-800">' +
+        '<div class="flex items-center justify-between">' +
+          '<label class="text-stone-300 font-semibold">Stock used per order</label>' +
+          '<button type="button" onclick="addMenuStockLinkRow()" class="px-2.5 py-1 rounded-lg bg-wood-800 hover:bg-amberGold-500 hover:text-wood-950 text-[11px] font-bold transition-all">+ Add</button>' +
+        '</div>' +
+        '<div id="edit-menu-stock-rows" class="space-y-2"></div>' +
+        '<p class="text-[11px] text-stone-500">Each time this item is ordered, these inventory amounts go down automatically. Leave empty if it does not use stock.</p>' +
+        '<label class="flex items-center gap-2 text-[11px] text-stone-300">' +
+          '<input id="edit-menu-create-inv" type="checkbox" onchange="document.getElementById(\'edit-menu-create-inv-fields\').classList.toggle(\'hidden\', !this.checked)" /> ' +
+          'Create a new inventory item for this menu item (1 used per order)' +
+        '</label>' +
+        '<div id="edit-menu-create-inv-fields" class="hidden grid grid-cols-2 gap-2">' +
+          '<input id="edit-menu-new-inv-stock" type="number" min="0" step="any" placeholder="Starting stock" class="w-full bg-wood-950 border border-wood-700 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none" />' +
+          '<input id="edit-menu-new-inv-unit" type="text" value="pcs" placeholder="Unit (pcs, bottles)" class="w-full bg-wood-950 border border-wood-700 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none" />' +
+        '</div>' +
+      '</div>';
+    submit.insertAdjacentElement('beforebegin', wrap.firstElementChild);
+  }
+
+  const originalOpenEdit = window.openMenuEditModal;
+  window.openMenuEditModal = function (itemId) {
+    originalOpenEdit(itemId);
+    const item = appState.menuItems.find(function (m) { return m.id === itemId; });
+    if (!item || !isOwner()) return;
+
+    document.getElementById('edit-menu-stock-rows').innerHTML = effectiveLinks(item)
+      .filter(function (l) { return appState.inventory.some(function (i) { return i.id === l.invId; }); })
+      .map(stockRowHtml).join('');
+    document.getElementById('edit-menu-create-inv').checked = false;
+    document.getElementById('edit-menu-create-inv-fields').classList.add('hidden');
+    document.getElementById('edit-menu-new-inv-stock').value = '';
+    document.getElementById('edit-menu-new-inv-unit').value = 'pcs';
+  };
+
+  const originalSaveEdit = window.saveMenuEdit;
+  window.saveMenuEdit = function (e) {
+    e.preventDefault();
+    const id = document.getElementById('edit-menu-id').value;
+    const links = readStockRows();
+    const create = document.getElementById('edit-menu-create-inv').checked;
+    const startStock = Number(document.getElementById('edit-menu-new-inv-stock').value);
+    const unit = (document.getElementById('edit-menu-new-inv-unit').value || '').trim() || 'pcs';
+
+    originalSaveEdit(e);
+    // If the name or price was invalid the pop-up stays open, so stop here
+    if (!document.getElementById('menu-edit-modal').classList.contains('hidden')) return;
+
+    const item = appState.menuItems.find(function (m) { return m.id === id; });
+    if (!item) return;
+
+    if (create) {
+      let inv = appState.inventory.find(function (i) { return i.name.toLowerCase() === item.name.toLowerCase(); });
+      if (!inv) {
+        inv = {
+          id: 'inv-' + Date.now(),
+          name: item.name,
+          stock: isNaN(startStock) ? 0 : Math.max(0, startStock),
+          min: 3,
+          unit: unit,
+          cost: 0
+        };
+        appState.inventory.push(inv);
+      }
+      links.push({ invId: inv.id, qty: 1 });
+    }
+
+    item.stockLinks = links;
+    renderAll();
+    showToast(links.length
+      ? '"' + item.name + '" now reduces ' + links.length + ' inventory item(s) when ordered.'
+      : '"' + item.name + '" does not reduce any stock.', 'success');
+  };
+
+  // ---------------------------------------------------------------------
+  // INVENTORY PAGE: SUMMARY + ONE-CLICK SETUP FOR DRINKS, SNACKS & SMOKES
+  // ---------------------------------------------------------------------
+  const BULK_CATEGORIES = ['Cold Beverage', 'Hard Drinks', 'Smokes', 'Snacks (Appetizers)'];
+
+  function createInventoryForUntracked() {
+    if (!isOwner()) { showToast('Only the Owner can set up stock tracking.', 'error'); return; }
+    const targets = appState.menuItems.filter(function (m) {
+      return BULK_CATEGORIES.indexOf(m.category) !== -1 && !hasLiveLinks(m);
+    });
+    if (!targets.length) {
+      showToast('All drinks, snacks and smokes already reduce stock.', 'info');
+      return;
+    }
+    const answer = prompt(
+      'This creates ' + targets.length + ' inventory items (1 used per order each).\n' +
+      'Starting stock for each new item? You can edit each one later.', '0'
+    );
+    if (answer === null) return;
+    const start = Number(answer);
+    if (isNaN(start) || start < 0) { showToast('Enter a valid number.', 'error'); return; }
+
+    targets.forEach(function (m, idx) {
+      let inv = appState.inventory.find(function (i) { return i.name.toLowerCase() === m.name.toLowerCase(); });
+      if (!inv) {
+        inv = { id: 'inv-' + Date.now() + '-' + idx, name: m.name, stock: start, min: 3, unit: 'pcs', cost: 0 };
+        appState.inventory.push(inv);
+      }
+      m.stockLinks = [{ invId: inv.id, qty: 1 }];
+    });
+    renderAll();
+    showToast('Created inventory for ' + targets.length + ' items. Use Edit to enter the real stock counts.', 'success');
+  }
+
+  function injectStockCard() {
+    const view = document.getElementById('view-inventory');
+    if (!view || document.getElementById('stock-tracking-card')) return;
+    const wrap = document.createElement('div');
+    wrap.innerHTML =
+      '<div id="stock-tracking-card" class="hidden glass-panel rounded-2xl p-5 border border-amberGold-500/30 space-y-3">' +
+        '<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">' +
+          '<div>' +
+            '<h3 class="font-serif text-lg font-bold text-white">Automatic Stock Deduction</h3>' +
+            '<p class="text-xs text-stone-400 mt-0.5">Link a menu item to inventory in Menu &amp; QR Setup → Edit. Orders then reduce that stock automatically.</p>' +
+          '</div>' +
+          '<button type="button" onclick="createInventoryForUntracked()" class="px-4 py-2.5 rounded-xl bg-amberGold-500 hover:bg-amberGold-400 text-wood-950 font-bold text-xs shadow-lg self-start">Set up all drinks, snacks &amp; smokes</button>' +
+        '</div>' +
+        '<div id="stock-untracked-summary" class="text-[11px] text-stone-400"></div>' +
+      '</div>';
+    view.insertAdjacentElement('afterbegin', wrap.firstElementChild);
+  }
+
+  function updateStockCard() {
+    const card = document.getElementById('stock-tracking-card');
+    if (!card) return;
+    card.classList.toggle('hidden', !isOwner());
+    if (!isOwner()) return;
+
+    const untracked = appState.menuItems.filter(function (m) { return !hasLiveLinks(m); });
+    const summary = document.getElementById('stock-untracked-summary');
+    if (!untracked.length) {
+      summary.textContent = 'All menu items reduce inventory when ordered.';
+      return;
+    }
+    const names = untracked.slice(0, 10).map(function (m) { return m.name; }).join(', ');
+    summary.textContent = untracked.length + ' of ' + appState.menuItems.length +
+      ' menu items do not reduce any stock yet: ' + names + (untracked.length > 10 ? ' and ' + (untracked.length - 10) + ' more' : '') + '.';
+  }
+
+  const originalRenderInventory = window.renderInventory;
+  window.renderInventory = function () {
+    originalRenderInventory();
+    updateStockCard();
+  };
+
+  Object.assign(window, {
+    addMenuStockLinkRow: addMenuStockLinkRow,
+    createInventoryForUntracked: createInventoryForUntracked
+  });
+
+  injectStockSection();
+  injectStockCard();
+})();
+</script>
+<!-- TABLES + CRM + PURCHASE EXPENSE FIX: paste this whole block just ABOVE </body>, after your other blocks -->
+<script>
+(function () {
+  function esc(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function isOwner() {
+    return appState.currentUser && appState.currentUser.role === 'owner';
+  }
+
+  // =====================================================================
+  // 1. INVENTORY PURCHASES SHOW IN THE SALES & P&L REPORT AS EXPENSES
+  // =====================================================================
+  const EXPENSE_CATEGORIES = ['Kitchen Ingredients', 'Bar & Beverage Stock', 'Maintenance & Misc'];
+
+  function guessExpenseCategory(name) {
+    return /beer|gorkha|tuborg|carlsberg|barhasinghe|rum|vodka|whisk|8848|mustang|signature|durbar|khukri|tea|coke|sprite|redbull|red bull|extreme|surya|shikhar|smoke|cigar|hookah|shisha|coil|charcoal|juice|drink|bottle|can\b/i.test(name || '')
+      ? 'Bar & Beverage Stock'
+      : 'Kitchen Ingredients';
+  }
+
+  function addPurchaseExpense(name, qty, unit, unitCost, category) {
+    const amount = Math.round(qty * unitCost * 100) / 100;
+    appState.accountingExpenses.unshift({
+      id: 'exp-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+      date: appState.businessDate,
+      category: category,
+      title: 'Stock purchase: ' + name + ' (' + qty + ' ' + unit + ')',
+      amount: amount
+    });
+    return amount;
+  }
+
+  function updateRestockPreview() {
+    const qty = Number(document.getElementById('restock-qty').value);
+    const cost = Number(document.getElementById('restock-cost').value);
+    const record = document.getElementById('restock-record-expense').checked;
+    const el = document.getElementById('restock-total-preview');
+    el.textContent = (qty > 0 && cost > 0 && record)
+      ? 'Will add Rs. ' + (qty * cost).toLocaleString() + ' to expenses in the Sales Report.'
+      : '';
+  }
+
+  function injectRestockFields() {
+    if (document.getElementById('restock-extra')) return;
+    const form = document.querySelector('#restock-modal form');
+    const submit = form && form.querySelector('button[type="submit"]');
+    if (!submit) return;
+
+    const wrap = document.createElement('div');
+    wrap.innerHTML =
+      '<div id="restock-extra" class="space-y-2 pt-3 border-t border-wood-800">' +
+        '<div class="grid grid-cols-2 gap-2">' +
+          '<div><label class="block text-stone-400 mb-1">Cost per unit (Rs.)</label>' +
+            '<input id="restock-cost" type="number" min="0" step="any" placeholder="e.g. 260" class="w-full bg-wood-950 border border-wood-700 rounded-xl px-3 py-2 text-sm text-white outline-none" /></div>' +
+          '<div><label class="block text-stone-400 mb-1">Expense category</label>' +
+            '<select id="restock-exp-cat" class="w-full bg-wood-950 border border-wood-700 rounded-xl px-3 py-2 text-sm text-white outline-none">' +
+              EXPENSE_CATEGORIES.map(function (c) { return '<option value="' + esc(c) + '">' + esc(c) + '</option>'; }).join('') +
+            '</select></div>' +
+        '</div>' +
+        '<label class="flex items-center gap-2 text-[11px] text-stone-300">' +
+          '<input id="restock-record-expense" type="checkbox" checked /> Add this purchase to the Sales &amp; P&amp;L report as an expense' +
+        '</label>' +
+        '<div id="restock-total-preview" class="text-[11px] text-amberGold-400"></div>' +
+        '<datalist id="restock-names"></datalist>' +
+      '</div>';
+    submit.insertAdjacentElement('beforebegin', wrap.firstElementChild);
+
+    const nameEl = document.getElementById('restock-name');
+    const unitEl = document.getElementById('restock-unit');
+    const costEl = document.getElementById('restock-cost');
+    const catEl = document.getElementById('restock-exp-cat');
+    nameEl.setAttribute('list', 'restock-names');
+
+    nameEl.addEventListener('input', function () {
+      const val = nameEl.value.trim().toLowerCase();
+      const inv = appState.inventory.find(function (i) { return i.name.toLowerCase() === val; });
+      if (inv) {
+        if (!unitEl.value) unitEl.value = inv.unit;
+        if (!costEl.value && Number(inv.cost) > 0) costEl.value = inv.cost;
+      }
+      if (!catEl.dataset.touched) catEl.value = guessExpenseCategory(nameEl.value);
+      updateRestockPreview();
+    });
+    catEl.addEventListener('change', function () { catEl.dataset.touched = '1'; });
+    document.getElementById('restock-qty').addEventListener('input', updateRestockPreview);
+    costEl.addEventListener('input', updateRestockPreview);
+    document.getElementById('restock-record-expense').addEventListener('change', updateRestockPreview);
+  }
+
+  const originalOpenRestock = window.openRestockModal;
+  window.openRestockModal = function () {
+    originalOpenRestock();
+    const cost = document.getElementById('restock-cost');
+    if (!cost) return;
+    cost.value = '';
+    document.getElementById('restock-record-expense').checked = true;
+    document.getElementById('restock-total-preview').textContent = '';
+    const cat = document.getElementById('restock-exp-cat');
+    delete cat.dataset.touched;
+    cat.value = EXPENSE_CATEGORIES[0];
+    document.getElementById('restock-names').innerHTML = appState.inventory.map(function (i) {
+      return '<option value="' + esc(i.name) + '"></option>';
+    }).join('');
+  };
+
+  const originalSaveRestock = window.saveInventoryRestock;
+  window.saveInventoryRestock = function (e) {
+    e.preventDefault();
+    const name = document.getElementById('restock-name').value.trim();
+    const qty = Number(document.getElementById('restock-qty').value);
+    const unit = document.getElementById('restock-unit').value.trim();
+    const cost = Number(document.getElementById('restock-cost').value) || 0;
+    const record = document.getElementById('restock-record-expense').checked;
+    const category = document.getElementById('restock-exp-cat').value;
+
+    originalSaveRestock(e);
+
+    const item = appState.inventory.find(function (i) { return i.name.toLowerCase() === name.toLowerCase(); });
+    if (!item) return;
+    if (cost > 0) item.cost = cost;
+
+    if (record && cost > 0 && qty > 0) {
+      const amount = addPurchaseExpense(item.name, qty, unit || item.unit, cost, category);
+      renderAll();
+      showToast('Added Rs. ' + amount.toLocaleString() + ' to expenses in the Sales Report.', 'success');
+    } else {
+      renderAll();
+      if (record && cost <= 0) showToast('Enter a cost per unit to add this purchase to the Sales Report.', 'warning');
+    }
+  };
+
+  // The quick "+5" button uses the item's saved unit cost
+  const originalQuickRestock = window.quickRestockItem;
+  window.quickRestockItem = function (invId, amount) {
+    originalQuickRestock(invId, amount);
+    const item = appState.inventory.find(function (i) { return i.id === invId; });
+    if (!item) return;
+    if (Number(item.cost) > 0) {
+      const spent = addPurchaseExpense(item.name, amount, item.unit, Number(item.cost), guessExpenseCategory(item.name));
+      renderAll();
+      showToast('Added Rs. ' + spent.toLocaleString() + ' to expenses in the Sales Report.', 'info');
+    } else {
+      showToast('No unit cost saved for ' + item.name + ', so no expense was added. Use Edit to set a cost.', 'warning');
+    }
+  };
+
+  // =====================================================================
+  // 2. GUEST NAME ON THE BILL IS SAVED TO THE CRM
+  // =====================================================================
+  function injectBillGuestFields() {
+    if (document.getElementById('bill-guest-box')) return;
+    const list = document.getElementById('bill-items-list');
+    if (!list) return;
+    const wrap = document.createElement('div');
+    wrap.innerHTML =
+      '<div id="bill-guest-box" class="space-y-1.5">' +
+        '<div class="grid grid-cols-2 gap-2 text-xs">' +
+          '<input id="bill-guest-name-input" list="bill-guest-names" type="text" placeholder="Guest name (saved to CRM)" autocomplete="off" class="w-full bg-wood-950 border border-wood-700 focus:border-amberGold-500 rounded-lg px-3 py-2 text-white outline-none" />' +
+          '<input id="bill-guest-phone-input" type="text" placeholder="Phone (optional)" class="w-full bg-wood-950 border border-wood-700 focus:border-amberGold-500 rounded-lg px-3 py-2 text-white outline-none" />' +
+        '</div>' +
+        '<datalist id="bill-guest-names"></datalist>' +
+        '<p class="text-[10px] text-stone-500">Any name typed here is added to Customer CRM when the bill is paid.</p>' +
+      '</div>';
+    list.insertAdjacentElement('beforebegin', wrap.firstElementChild);
+  }
+
+  const originalOpenBilling = window.openBillingModal;
+  window.openBillingModal = function (tableId) {
+    originalOpenBilling(tableId);
+    const table = appState.tables.find(function (t) { return t.id === tableId; });
+    const nameEl = document.getElementById('bill-guest-name-input');
+    if (!table || !nameEl || appState.activeBillingTableId !== tableId) return;
+    nameEl.value = table.guestName || '';
+    document.getElementById('bill-guest-phone-input').value = '';
+    document.getElementById('bill-guest-names').innerHTML = appState.crmGuests.map(function (g) {
+      return '<option value="' + esc(g.name) + '"></option>';
+    }).join('');
+  };
+
+  const originalSettle = window.settleAndPayBill;
+  window.settleAndPayBill = function () {
+    const table = appState.tables.find(function (t) { return t.id === appState.activeBillingTableId; });
+    const nameEl = document.getElementById('bill-guest-name-input');
+
+    if (table && nameEl && !hasTablePendingKitchenOrders(table.id)) {
+      const name = nameEl.value.trim();
+      const sameAsOrder = name.toLowerCase() === String(table.guestName || '').trim().toLowerCase();
+      if (name && !sameAsOrder) {
+        const phone = (document.getElementById('bill-guest-phone-input').value || '').trim();
+        const topItem = table.orderItems.length ? table.orderItems[0].name : 'Buff Choila';
+        const existing = appState.crmGuests.find(function (g) { return g.name.toLowerCase() === name.toLowerCase(); });
+
+        // The normal bill payment adds +1 loyalty point afterwards
+        if (existing) {
+          existing.visits += 1;
+          existing.favorite = topItem;
+          if (phone && (!existing.phone || existing.phone === 'Walk-in Guest')) existing.phone = phone;
+          const nextDay = existing.loyaltyDays.findIndex(function (d) { return !d; });
+          if (nextDay !== -1) existing.loyaltyDays[nextDay] = true;
+        } else {
+          appState.crmGuests.unshift({
+            id: 'c-' + Date.now(),
+            name: name,
+            phone: phone || 'Walk-in Guest',
+            visits: 1,
+            points: 0,
+            favorite: topItem,
+            loyaltyDays: [true, false, false, false, false, false, false]
+          });
+        }
+        table.guestName = name;
+      }
+    }
+    originalSettle();
+  };
+
+  // =====================================================================
+  // 3. CRM IS EMPTY AFTER "RESET FULL SYSTEM DATA"
+  // =====================================================================
+  const originalInitialState = window.createInitialAppStateSnapshot;
+  window.createInitialAppStateSnapshot = function () {
+    const state = originalInitialState();
+    state.crmGuests = [];
+    return state;
+  };
+
+  // =====================================================================
+  // 4. EDIT, ADD AND DELETE TABLES
+  // =====================================================================
+  function renderTablesWithEdit() {
+    const grid = document.getElementById('tables-grid');
+    if (!grid) return;
+    const owner = isOwner();
+    const addBtn = document.getElementById('add-table-btn');
+    if (addBtn) addBtn.classList.toggle('hidden', !owner);
+
+    const statusStyles = {
+      available: 'border-emerald-500/40 bg-emerald-950/20',
+      occupied: 'border-terracotta-500/60 bg-terracotta-950/25',
+      reserved: 'border-amberGold-500/50 bg-amber-950/20'
+    };
+    const badgeStyles = {
+      available: 'bg-emerald-500/20 text-emerald-400',
+      occupied: 'bg-terracotta-500/20 text-terracotta-400',
+      reserved: 'bg-amberGold-500/20 text-amberGold-400'
+    };
+
+    grid.innerHTML = appState.tables.map(function (t) {
+      const status = statusStyles[t.status] ? t.status : 'available';
+      const hasUnpaidBill = t.orderItems.length > 0;
+      const kitchenBusy = hasTablePendingKitchenOrders(t.id);
+
+      let actionBtn;
+      if (hasUnpaidBill) {
+        actionBtn = kitchenBusy
+          ? '<button type="button" onclick="showToast(\'Kitchen must mark food Done before billing this table.\', \'warning\')" class="flex-1 py-1.5 rounded-lg bg-wood-800 border border-terracotta-500/40 text-[11px] font-bold text-terracotta-300">🔒 Cooking</button>'
+          : '<button type="button" onclick="openBillingModal(\'' + t.id + '\')" class="flex-1 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-[11px] font-bold text-white">Bill &amp; Pay</button>';
+      } else {
+        actionBtn = '<button type="button" onclick="toggleTableReserve(\'' + t.id + '\')" class="flex-1 py-1.5 rounded-lg bg-wood-900 hover:bg-wood-800 text-[11px] text-stone-400">' +
+          (t.status === 'reserved' ? 'Unreserve' : 'Reserve') + '</button>';
+      }
+
+      return '<div class="glass-panel rounded-2xl p-4 border ' + statusStyles[status] + ' flex flex-col justify-between">' +
+        '<div>' +
+          '<div class="flex items-center justify-between gap-2">' +
+            '<span class="font-serif font-bold text-lg text-white truncate">' + esc(t.name) + '</span>' +
+            '<div class="flex items-center gap-1.5 shrink-0">' +
+              (owner ? '<button type="button" onclick="openTableEditModal(\'' + t.id + '\')" title="Edit table" class="w-7 h-7 rounded-lg bg-sky-600/20 hover:bg-sky-600 border border-sky-500/40 text-sky-300 hover:text-white text-xs">✏️</button>' : '') +
+              '<span class="text-[10px] uppercase font-bold px-2 py-0.5 rounded-full ' + badgeStyles[status] + '">' + esc(t.status) + '</span>' +
+            '</div>' +
+          '</div>' +
+          '<div class="text-xs text-stone-400 mt-1">' + esc(t.seats) + ' Seats ' + (t.guestName ? '• ' + esc(t.guestName) : '') + '</div>' +
+          (hasUnpaidBill ? '<div class="mt-2 text-[11px] font-semibold text-amberGold-400">Active Bill: ' + t.orderItems.length + ' item(s)</div>' : '') +
+        '</div>' +
+        '<div class="mt-4 pt-3 border-t border-wood-800/80 flex gap-2">' +
+          '<button type="button" onclick="quickSelectTableForOrder(\'' + t.id + '\')" class="flex-1 py-1.5 rounded-lg bg-wood-800 hover:bg-wood-700 text-[11px] font-semibold text-stone-200">+ Order</button>' +
+          actionBtn +
+        '</div>' +
+      '</div>';
+    }).join('');
+  }
+  window.renderTables = renderTablesWithEdit;
+
+  // The original "+ Order" button on a table pointed at a missing field and failed
+  window.quickSelectTableForOrder = function (tableId) {
+    navigateTo('pos');
+    const sel = document.getElementById('pos-table-select');
+    if (sel) sel.value = tableId;
+  };
+
+  function tableIsBusy(t) {
+    return t.orderItems.length > 0 || hasTablePendingKitchenOrders(t.id);
+  }
+
+  function openTableEditModal(tableId) {
+    if (!isOwner()) { showToast('Only the Owner can edit tables.', 'error'); return; }
+    const t = appState.tables.find(function (x) { return x.id === tableId; });
+    if (!t) return;
+    document.getElementById('edit-table-id').value = t.id;
+    document.getElementById('edit-table-name').value = t.name;
+    document.getElementById('edit-table-seats').value = t.seats;
+
+    const busy = tableIsBusy(t);
+    const del = document.getElementById('edit-table-delete');
+    del.disabled = busy;
+    del.classList.toggle('opacity-40', busy);
+    del.classList.toggle('cursor-not-allowed', busy);
+    document.getElementById('edit-table-note').classList.toggle('hidden', !busy);
+    document.getElementById('table-edit-modal').classList.remove('hidden');
+  }
+
+  function closeTableEditModal() {
+    document.getElementById('table-edit-modal').classList.add('hidden');
+  }
+
+  function saveTableEdit(e) {
+    e.preventDefault();
+    if (!isOwner()) return;
+    const t = appState.tables.find(function (x) { return x.id === document.getElementById('edit-table-id').value; });
+    if (!t) return;
+
+    const name = document.getElementById('edit-table-name').value.trim();
+    const seats = Math.floor(Number(document.getElementById('edit-table-seats').value));
+    if (!name || isNaN(seats) || seats < 1 || seats > 50) {
+      showToast('Enter a table name and seats between 1 and 50.', 'error');
+      return;
+    }
+    const duplicate = appState.tables.some(function (x) {
+      return x.id !== t.id && x.name.toLowerCase() === name.toLowerCase();
+    });
+    if (duplicate) { showToast('Another table already has that name.', 'error'); return; }
+
+    const oldName = t.name;
+    t.name = name;
+    t.seats = seats;
+    // Keep the kitchen tickets that are still open in step with the new name
+    appState.kdsOrders.forEach(function (k) {
+      if (k.tableId === t.id && typeof k.tableName === 'string') {
+        k.tableName = k.tableName.split(oldName).join(name);
+      }
+    });
+
+    closeTableEditModal();
+    renderAll();
+    showToast('Updated "' + name + '".', 'success');
+  }
+
+  function deleteTableFromModal() {
+    if (!isOwner()) return;
+    const t = appState.tables.find(function (x) { return x.id === document.getElementById('edit-table-id').value; });
+    if (!t) return;
+    if (appState.tables.length <= 1) { showToast('You need at least one table.', 'error'); return; }
+    if (tableIsBusy(t)) { showToast('This table has an unpaid bill or kitchen order.', 'warning'); return; }
+    if (!confirm('Delete "' + t.name + '"? This cannot be undone.')) return;
+
+    appState.tables = appState.tables.filter(function (x) { return x.id !== t.id; });
+    closeTableEditModal();
+    renderAll();
+    showToast('Deleted "' + t.name + '".', 'info');
+  }
+
+  function addNewTable() {
+    if (!isOwner()) { showToast('Only the Owner can add tables.', 'error'); return; }
+    let n = 1;
+    appState.tables.forEach(function (t) {
+      const m = /^T(\d+)$/.exec(t.id);
+      if (m) n = Math.max(n, Number(m[1]) + 1);
+    });
+    while (appState.tables.some(function (t) { return t.id === 'T' + n; })) n += 1;
+
+    appState.tables.push({
+      id: 'T' + n,
+      name: 'Table ' + n,
+      seats: 4,
+      status: 'available',
+      guestName: '',
+      orderItems: []
+    });
+    renderAll();
+    openTableEditModal('T' + n);
+  }
+
+  function injectTableUi() {
+    if (!document.getElementById('table-edit-modal')) {
+      document.body.insertAdjacentHTML('beforeend',
+        '<div id="table-edit-modal" class="fixed inset-0 z-[75] hidden bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">' +
+          '<div class="w-full max-w-sm glass-panel rounded-2xl border border-wood-700 p-6 space-y-4 max-h-[90vh] overflow-y-auto">' +
+            '<div class="flex items-center justify-between border-b border-wood-800 pb-3">' +
+              '<h3 class="font-serif text-lg font-bold text-white">Edit Table</h3>' +
+              '<button type="button" onclick="closeTableEditModal()" class="text-stone-400 hover:text-white text-xl">&times;</button>' +
+            '</div>' +
+            '<form onsubmit="saveTableEdit(event)" class="space-y-3 text-xs">' +
+              '<input type="hidden" id="edit-table-id" />' +
+              '<div><label class="block text-stone-400 mb-1">Table Name</label>' +
+                '<input id="edit-table-name" type="text" required class="w-full bg-wood-950 border border-wood-700 rounded-xl px-3.5 py-2 text-sm text-white outline-none" /></div>' +
+              '<div><label class="block text-stone-400 mb-1">Seats</label>' +
+                '<input id="edit-table-seats" type="number" min="1" max="50" required class="w-full bg-wood-950 border border-wood-700 rounded-xl px-3.5 py-2 text-sm text-white outline-none" /></div>' +
+              '<button type="submit" class="w-full py-2.5 rounded-xl bg-amberGold-500 hover:bg-amberGold-400 text-wood-950 font-bold text-xs">Save Changes</button>' +
+              '<button type="button" id="edit-table-delete" onclick="deleteTableFromModal()" class="w-full py-2.5 rounded-xl bg-terracotta-600/20 hover:bg-terracotta-600 border border-terracotta-500/40 text-terracotta-300 hover:text-white font-semibold text-xs transition-all">Delete This Table</button>' +
+              '<p id="edit-table-note" class="hidden text-[11px] text-amberGold-300">Delete is locked while this table has an unpaid bill or a kitchen order.</p>' +
+            '</form>' +
+          '</div>' +
+        '</div>'
+      );
+    }
+
+    const view = document.getElementById('view-tables');
+    if (view && !document.getElementById('add-table-btn') && view.firstElementChild) {
+      const btn = document.createElement('button');
+      btn.id = 'add-table-btn';
+      btn.type = 'button';
+      btn.className = 'hidden px-4 py-2 rounded-xl bg-amberGold-500 hover:bg-amberGold-400 text-wood-950 font-bold text-xs shadow-lg';
+      btn.textContent = '+ Add Table';
+      btn.addEventListener('click', addNewTable);
+      view.firstElementChild.appendChild(btn);
+    }
+  }
+
+  Object.assign(window, {
+    updateRestockPreview: updateRestockPreview,
+    openTableEditModal: openTableEditModal,
+    closeTableEditModal: closeTableEditModal,
+    saveTableEdit: saveTableEdit,
+    deleteTableFromModal: deleteTableFromModal,
+    addNewTable: addNewTable
+  });
+
+  injectRestockFields();
+  injectBillGuestFields();
+  injectTableUi();
+})();
+</script>
+<!-- DAILY PURCHASES FIX: paste this whole block just ABOVE </body>, after your other blocks -->
+<script>
+(function () {
+  const ALL_CATEGORIES = ['Kitchen Ingredients', 'Bar & Beverage Stock', 'Staff & Wages', 'Rent & Utilities', 'Maintenance & Misc'];
+  const UNIT_SUGGESTIONS = ['kg', 'g', 'pcs', 'ltr', 'packet', 'dozen', 'bottle', 'bunch', 'sack', 'plate'];
+  let editingId = null;
+  let chipData = [];
+
+  function $(id) { return document.getElementById(id); }
+  function esc(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function isOwner() {
+    return appState.currentUser && appState.currentUser.role === 'owner';
+  }
+  function money(n) { return 'Rs. ' + Number(n || 0).toLocaleString(); }
+
+  function guessCategory(name) {
+    const n = String(name || '');
+    if (/gas|cylinder|electric|water|internet|rent|bill|wifi/i.test(n)) return 'Rent & Utilities';
+    if (/beer|gorkha|tuborg|carlsberg|barhasinghe|rum|vodka|whisk|8848|mustang|signature|durbar|coke|sprite|redbull|red bull|juice|drink|surya|shikhar|cigar|smoke|hookah|shisha|coil|charcoal/i.test(n)) return 'Bar & Beverage Stock';
+    return 'Kitchen Ingredients';
+  }
+
+  // Entries made on this page, plus stock purchases made from the Inventory page
+  function isPurchase(e) {
+    return e.source === 'purchase' || String(e.title || '').indexOf('Stock purchase:') === 0;
+  }
+  function purchaseName(e) {
+    return e.source === 'purchase' ? (e.item || e.title) : String(e.title).replace(/^Stock purchase:\s*/, '');
+  }
+  function purchases() {
+    return appState.accountingExpenses.filter(isPurchase);
+  }
+
+  function selectedDate() {
+    return $('purchase-date').value || appState.businessDate;
+  }
+
+  // ---------------------------------------------------------------------
+  // PAGE + MENU BUTTON
+  // ---------------------------------------------------------------------
+  function injectPage() {
+    if ($('view-purchases')) return;
+    const main = document.querySelector('#app-shell main');
+    const nav = $('sidebar-nav');
+    if (!main || !nav) return;
+
+    const btn = document.createElement('button');
+    btn.setAttribute('data-nav', 'purchases');
+    btn.setAttribute('data-roles', 'owner');
+    btn.setAttribute('onclick', "navigateTo('purchases')");
+    btn.className = 'nav-btn flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium whitespace-nowrap transition-all';
+    btn.innerHTML = '<span>🛒</span><span>Daily Purchases</span>';
+    const reportsBtn = nav.querySelector('[data-nav="reports"]');
+    if (reportsBtn) reportsBtn.insertAdjacentElement('afterend', btn);
+    else nav.appendChild(btn);
+
+    const section = document.createElement('section');
+    section.id = 'view-purchases';
+    section.className = 'app-view hidden p-4 lg:p-8 space-y-6';
+    section.innerHTML = `
+      <div class="glass-panel rounded-2xl p-6 space-y-4 border border-amberGold-500/30">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <span class="px-2.5 py-0.5 rounded-full bg-amberGold-500/20 text-amberGold-400 text-[10px] font-bold uppercase tracking-wider">Owner Only</span>
+            <h3 class="font-serif text-2xl font-bold text-white mt-1">Daily Purchases</h3>
+            <p class="text-xs text-stone-400 mt-0.5">Write what you bought (tomato, onion, gas, anything) and what you paid. Every entry is added to Expenses in the Sales &amp; P&amp;L Report.</p>
+          </div>
+          <div class="flex items-center gap-2 text-xs">
+            <label class="text-stone-400">Date</label>
+            <input id="purchase-date" type="date" class="bg-wood-950 border border-wood-700 focus:border-amberGold-500 rounded-xl px-3 py-2 text-xs text-white outline-none" />
+          </div>
+        </div>
+
+        <form id="purchase-form" onsubmit="submitPurchase(event)" class="grid grid-cols-2 lg:grid-cols-12 gap-2.5 items-end text-xs">
+          <div class="col-span-2 lg:col-span-4">
+            <label class="block text-stone-400 mb-1">Item bought</label>
+            <input id="purchase-item" list="purchase-items" type="text" required autocomplete="off" placeholder="e.g. Tamatar (tomato)"
+              class="w-full bg-wood-950 border border-wood-700 focus:border-amberGold-500 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none" />
+          </div>
+          <div class="lg:col-span-1">
+            <label class="block text-stone-400 mb-1">Qty</label>
+            <input id="purchase-qty" type="number" min="0" step="any" value="1"
+              class="w-full bg-wood-950 border border-wood-700 focus:border-amberGold-500 rounded-xl px-3 py-2.5 text-sm text-white outline-none" />
+          </div>
+          <div class="lg:col-span-2">
+            <label class="block text-stone-400 mb-1">Unit</label>
+            <input id="purchase-unit" list="purchase-units" type="text" placeholder="kg"
+              class="w-full bg-wood-950 border border-wood-700 focus:border-amberGold-500 rounded-xl px-3 py-2.5 text-sm text-white outline-none" />
+          </div>
+          <div class="lg:col-span-2">
+            <label class="block text-stone-400 mb-1">Total price (Rs.)</label>
+            <input id="purchase-amount" type="number" min="0" step="any" required placeholder="240"
+              class="w-full bg-wood-950 border border-wood-700 focus:border-amberGold-500 rounded-xl px-3 py-2.5 text-sm text-white outline-none" />
+          </div>
+          <div class="col-span-2 lg:col-span-3">
+            <label class="block text-stone-400 mb-1">Category</label>
+            <select id="purchase-category" class="w-full bg-wood-950 border border-wood-700 rounded-xl px-3 py-2.5 text-sm text-white outline-none"></select>
+          </div>
+          <div class="col-span-2 lg:col-span-12 flex flex-wrap items-center justify-between gap-2">
+            <label class="flex items-center gap-2 text-[11px] text-stone-300">
+              <input id="purchase-add-inventory" type="checkbox" /> Also add this to Inventory stock
+            </label>
+            <div class="flex gap-2">
+              <button type="button" id="purchase-cancel" onclick="cancelPurchaseEdit()" class="hidden px-4 py-2.5 rounded-xl bg-wood-800 hover:bg-wood-700 text-xs font-semibold text-stone-200">Cancel</button>
+              <button type="submit" id="purchase-submit" class="px-5 py-2.5 rounded-xl bg-amberGold-500 hover:bg-amberGold-400 text-wood-950 font-bold text-xs shadow-lg">+ Add Purchase</button>
+            </div>
+          </div>
+        </form>
+
+        <div>
+          <div class="text-[11px] text-stone-500 mb-1.5">Bought before (tap to fill in):</div>
+          <div id="purchase-chips" class="flex flex-wrap gap-2"></div>
+        </div>
+        <datalist id="purchase-items"></datalist>
+        <datalist id="purchase-units"></datalist>
+      </div>
+
+      <div class="glass-panel rounded-2xl p-6">
+        <div class="flex items-center justify-between gap-3 mb-3">
+          <div>
+            <h4 class="font-serif text-lg font-bold text-white">Purchases on <span id="purchase-list-date" class="text-amberGold-400"></span></h4>
+            <p class="text-xs text-stone-400">Change the date above to see or add another day.</p>
+          </div>
+          <div class="text-right">
+            <div class="text-[11px] text-stone-400">Day total</div>
+            <div id="purchase-day-total" class="font-serif text-xl font-bold text-terracotta-400">Rs. 0</div>
+          </div>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="border-b border-wood-800 text-stone-400 uppercase">
+                <th class="py-2.5 px-3">Item</th>
+                <th class="py-2.5 px-3">Qty</th>
+                <th class="py-2.5 px-3">Price</th>
+                <th class="py-2.5 px-3">Category</th>
+                <th class="py-2.5 px-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="purchase-list-body" class="divide-y divide-wood-800/60"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="glass-panel rounded-2xl p-6 space-y-4">
+        <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-3">
+          <div>
+            <h4 class="font-serif text-lg font-bold text-white">Purchase Report</h4>
+            <p class="text-xs text-stone-400">Total spent on each item over any period, with the average price per unit.</p>
+          </div>
+          <div class="flex flex-wrap items-end gap-2 text-xs">
+            <div><label class="block text-stone-400 mb-1">From</label>
+              <input id="purchase-sum-from" type="date" class="bg-wood-950 border border-wood-700 rounded-xl px-3 py-2 text-xs text-white outline-none" /></div>
+            <div><label class="block text-stone-400 mb-1">To</label>
+              <input id="purchase-sum-to" type="date" class="bg-wood-950 border border-wood-700 rounded-xl px-3 py-2 text-xs text-white outline-none" /></div>
+            <button type="button" onclick="printPurchaseSummary()" class="px-4 py-2 rounded-xl bg-amberGold-500 hover:bg-amberGold-400 text-wood-950 font-bold text-xs">Download PDF</button>
+          </div>
+        </div>
+        <div id="purchase-sum-categories" class="flex flex-wrap gap-2 text-[11px]"></div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="border-b border-wood-800 text-stone-400 uppercase">
+                <th class="py-2.5 px-3">Item</th>
+                <th class="py-2.5 px-3">Times bought</th>
+                <th class="py-2.5 px-3">Total qty</th>
+                <th class="py-2.5 px-3">Average price</th>
+                <th class="py-2.5 px-3 text-right">Total spent</th>
+              </tr>
+            </thead>
+            <tbody id="purchase-sum-body" class="divide-y divide-wood-800/60"></tbody>
+            <tfoot>
+              <tr class="border-t border-wood-700">
+                <td colspan="4" class="py-3 px-3 font-bold text-white">Grand total</td>
+                <td id="purchase-sum-total" class="py-3 px-3 text-right font-mono font-bold text-amberGold-400">Rs. 0</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </div>
+    `;
+    main.appendChild(section);
+
+    $('purchase-category').innerHTML = ALL_CATEGORIES.map(function (c) {
+      return '<option value="' + esc(c) + '">' + esc(c) + '</option>';
+    }).join('');
+    $('purchase-units').innerHTML = UNIT_SUGGESTIONS.map(function (u) {
+      return '<option value="' + esc(u) + '"></option>';
+    }).join('');
+
+    // Pick a sensible category as the item name is typed
+    $('purchase-item').addEventListener('input', function () {
+      if (!editingId) $('purchase-category').value = guessCategory($('purchase-item').value);
+    });
+    ['purchase-date', 'purchase-sum-from', 'purchase-sum-to'].forEach(function (id) {
+      $(id).addEventListener('change', function () {
+        $(id).dataset.touched = '1';
+        renderPurchases();
+      });
+    });
+    $('purchase-chips').addEventListener('click', function (ev) {
+      const chip = ev.target.closest('[data-chip]');
+      if (!chip) return;
+      const c = chipData[Number(chip.getAttribute('data-chip'))];
+      if (!c || editingId) return;
+      $('purchase-item').value = c.name;
+      $('purchase-unit').value = c.unit || '';
+      $('purchase-category').value = c.category || guessCategory(c.name);
+      $('purchase-qty').value = 1;
+      $('purchase-amount').focus();
+    });
+  }
+
+  // ---------------------------------------------------------------------
+  // ADD / EDIT / DELETE
+  // ---------------------------------------------------------------------
+  function addToInventory(name, qty, unit, unitCost) {
+    const cost = Math.round(unitCost * 100) / 100;
+    const inv = appState.inventory.find(function (i) { return i.name.toLowerCase() === name.toLowerCase(); });
+    if (inv) {
+      inv.stock = Number((inv.stock + qty).toFixed(3));
+      inv.cost = cost;
+    } else {
+      appState.inventory.push({ id: 'inv-' + Date.now(), name: name, stock: qty, min: 1, unit: unit || 'pcs', cost: cost });
+    }
+  }
+
+  function resetPurchaseForm() {
+    $('purchase-item').value = '';
+    $('purchase-qty').value = 1;
+    $('purchase-amount').value = '';
+  }
+
+  function cancelPurchaseEdit() {
+    editingId = null;
+    resetPurchaseForm();
+    $('purchase-submit').textContent = '+ Add Purchase';
+    $('purchase-cancel').classList.add('hidden');
+    $('purchase-add-inventory').disabled = false;
+  }
+
+  function submitPurchase(e) {
+    e.preventDefault();
+    if (!isOwner()) { showToast('Only the Owner can record purchases.', 'error'); return; }
+
+    const item = $('purchase-item').value.trim();
+    const qtyRaw = Number($('purchase-qty').value);
+    const qty = qtyRaw > 0 ? qtyRaw : 1;
+    const unit = $('purchase-unit').value.trim();
+    const amount = Number($('purchase-amount').value);
+    const category = $('purchase-category').value;
+    const date = selectedDate();
+
+    if (!item || !(amount > 0)) { showToast('Enter the item and its price.', 'error'); return; }
+
+    const title = item + (unit ? ' (' + qty + ' ' + unit + ')' : (qty !== 1 ? ' (x' + qty + ')' : ''));
+
+    if (editingId) {
+      const entry = appState.accountingExpenses.find(function (x) { return x.id === editingId; });
+      if (entry) Object.assign(entry, { date: date, category: category, title: title, amount: amount, item: item, qty: qty, unit: unit });
+      cancelPurchaseEdit();
+      renderAll();
+      showToast('Purchase updated.', 'success');
+      return;
+    }
+
+    const alsoInventory = $('purchase-add-inventory').checked;
+    appState.accountingExpenses.unshift({
+      id: 'exp-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+      date: date,
+      category: category,
+      title: title,
+      amount: amount,
+      source: 'purchase',
+      item: item,
+      qty: qty,
+      unit: unit,
+      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    });
+    if (alsoInventory) addToInventory(item, qty, unit, amount / qty);
+
+    resetPurchaseForm();
+    renderAll();
+    $('purchase-item').focus();
+    showToast('Added ' + item + ' - ' + money(amount) + (alsoInventory ? ' (and added to Inventory)' : ''), 'success');
+  }
+
+  function editPurchase(id) {
+    const entry = appState.accountingExpenses.find(function (x) { return x.id === id; });
+    if (!entry || entry.source !== 'purchase') return;
+    editingId = id;
+    $('purchase-date').value = entry.date;
+    $('purchase-date').dataset.touched = '1';
+    $('purchase-item').value = entry.item || entry.title;
+    $('purchase-qty').value = entry.qty || 1;
+    $('purchase-unit').value = entry.unit || '';
+    $('purchase-amount').value = entry.amount;
+    $('purchase-category').value = entry.category;
+    $('purchase-submit').textContent = 'Update Purchase';
+    $('purchase-cancel').classList.remove('hidden');
+    $('purchase-add-inventory').checked = false;
+    $('purchase-add-inventory').disabled = true;
+    $('purchase-form').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    renderPurchases();
+  }
+
+  function deletePurchase(id) {
+    if (!isOwner()) return;
+    const entry = appState.accountingExpenses.find(function (x) { return x.id === id; });
+    if (!entry) return;
+    if (!confirm('Delete "' + entry.title + '"? It will also be removed from the Sales Report.')) return;
+    appState.accountingExpenses = appState.accountingExpenses.filter(function (x) { return x.id !== id; });
+    if (editingId === id) cancelPurchaseEdit();
+    renderAll();
+    showToast('Purchase removed.', 'info');
+  }
+
+  // ---------------------------------------------------------------------
+  // SHOWING THE LISTS AND THE REPORT
+  // ---------------------------------------------------------------------
+  function summaryGroups(from, to) {
+    const groups = {};
+    const cats = {};
+    let total = 0;
+    purchases().filter(function (e) { return e.date >= from && e.date <= to; }).forEach(function (e) {
+      const name = purchaseName(e);
+      const key = name.toLowerCase().trim();
+      const amount = Number(e.amount) || 0;
+      const g = groups[key] || (groups[key] = { name: name, total: 0, count: 0, qty: 0, units: {}, unitCount: 0, hasQty: true });
+      g.total += amount;
+      g.count += 1;
+      if (e.source === 'purchase' && Number(e.qty) > 0) {
+        g.qty += Number(e.qty);
+        const u = String(e.unit || '').toLowerCase();
+        if (!g.units[u]) { g.units[u] = true; g.unitCount += 1; }
+      } else {
+        g.hasQty = false;
+      }
+      cats[e.category] = (cats[e.category] || 0) + amount;
+      total += amount;
+    });
+    const list = Object.keys(groups).map(function (k) { return groups[k]; })
+      .sort(function (a, b) { return b.total - a.total; });
+    return { list: list, cats: cats, total: total };
+  }
+
+  function groupQtyText(g) {
+    if (!g.hasQty || g.unitCount !== 1) return '—';
+    const unit = Object.keys(g.units)[0];
+    return Number(g.qty.toFixed(2)) + (unit ? ' ' + unit : '');
+  }
+  function groupAvgText(g) {
+    if (!g.hasQty || g.unitCount !== 1 || !(g.qty > 0)) return '—';
+    const unit = Object.keys(g.units)[0];
+    if (!unit) return '—';
+    return 'Rs. ' + (Math.round((g.total / g.qty) * 100) / 100).toLocaleString() + ' / ' + unit;
+  }
+
+  function renderPurchases() {
+    const section = $('view-purchases');
+    if (!section || section.classList.contains('hidden') || !isOwner()) return;
+
+    const today = appState.businessDate;
+    const dateEl = $('purchase-date');
+    if (!dateEl.dataset.touched) dateEl.value = today;
+    const fromEl = $('purchase-sum-from');
+    const toEl = $('purchase-sum-to');
+    if (!fromEl.dataset.touched) fromEl.value = today.slice(0, 7) + '-01';
+    if (!toEl.dataset.touched) toEl.value = today;
+
+    const date = selectedDate();
+    $('purchase-list-date').textContent = date;
+
+    // Day list
+    const rows = purchases().filter(function (e) { return e.date === date; });
+    const dayTotal = rows.reduce(function (s, e) { return s + (Number(e.amount) || 0); }, 0);
+    $('purchase-day-total').textContent = money(dayTotal);
+    $('purchase-list-body').innerHTML = rows.length ? rows.map(function (e) {
+      const own = e.source === 'purchase';
+      const qtyText = own ? (e.unit ? esc(e.qty) + ' ' + esc(e.unit) : esc(e.qty)) : '—';
+      return '<tr class="hover:bg-wood-900/40 text-xs">' +
+        '<td class="py-2.5 px-3 font-semibold text-white">' + esc(purchaseName(e)) +
+          (own ? '' : ' <span class="ml-1 px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 text-[9px] font-bold uppercase">Inventory</span>') + '</td>' +
+        '<td class="py-2.5 px-3 text-stone-300">' + qtyText + '</td>' +
+        '<td class="py-2.5 px-3 font-mono font-bold text-terracotta-400">' + money(e.amount) + '</td>' +
+        '<td class="py-2.5 px-3 text-stone-400">' + esc(e.category) + '</td>' +
+        '<td class="py-2.5 px-3 text-right"><div class="inline-flex items-center gap-2">' +
+          (own ? '<button type="button" onclick="editPurchase(\'' + e.id + '\')" class="px-2.5 py-1 rounded-lg bg-sky-600/20 hover:bg-sky-600 border border-sky-500/40 text-sky-300 hover:text-white font-semibold">Edit</button>' : '') +
+          '<button type="button" onclick="deletePurchase(\'' + e.id + '\')" class="px-2.5 py-1 rounded-lg bg-terracotta-600/20 hover:bg-terracotta-600 border border-terracotta-500/40 text-terracotta-300 hover:text-white font-semibold">Delete</button>' +
+        '</div></td></tr>';
+    }).join('') : '<tr><td colspan="5" class="py-6 text-center text-stone-400">No purchases recorded for this day yet.</td></tr>';
+
+    // Suggestions and quick-fill chips (newest first)
+    const seen = {};
+    chipData = [];
+    purchases().forEach(function (e) {
+      if (e.source !== 'purchase') return;
+      const key = String(e.item || '').toLowerCase();
+      if (!key || seen[key]) return;
+      seen[key] = true;
+      chipData.push({ name: e.item, unit: e.unit, category: e.category });
+    });
+    $('purchase-items').innerHTML = chipData.map(function (c) { return '<option value="' + esc(c.name) + '"></option>'; }).join('');
+    $('purchase-chips').innerHTML = chipData.slice(0, 10).map(function (c, i) {
+      return '<button type="button" data-chip="' + i + '" class="px-3 py-1.5 rounded-full bg-wood-950 hover:bg-wood-800 border border-wood-700 text-[11px] text-stone-200">' + esc(c.name) + '</button>';
+    }).join('') || '<span class="text-[11px] text-stone-500">Items you add will show up here.</span>';
+
+    // Report
+    const from = fromEl.value <= toEl.value ? fromEl.value : toEl.value;
+    const to = fromEl.value <= toEl.value ? toEl.value : fromEl.value;
+    const sum = summaryGroups(from, to);
+    $('purchase-sum-body').innerHTML = sum.list.length ? sum.list.map(function (g) {
+      return '<tr class="hover:bg-wood-900/40 text-xs">' +
+        '<td class="py-2.5 px-3 font-semibold text-white">' + esc(g.name) + '</td>' +
+        '<td class="py-2.5 px-3 text-stone-300">' + g.count + '</td>' +
+        '<td class="py-2.5 px-3 text-stone-300">' + esc(groupQtyText(g)) + '</td>' +
+        '<td class="py-2.5 px-3 text-stone-300">' + esc(groupAvgText(g)) + '</td>' +
+        '<td class="py-2.5 px-3 text-right font-mono font-bold text-terracotta-400">' + money(g.total) + '</td></tr>';
+    }).join('') : '<tr><td colspan="5" class="py-6 text-center text-stone-400">No purchases in this period.</td></tr>';
+    $('purchase-sum-total').textContent = money(sum.total);
+    $('purchase-sum-categories').innerHTML = Object.keys(sum.cats).map(function (c) {
+      return '<span class="px-2.5 py-1 rounded-full bg-wood-950 border border-wood-700 text-stone-300">' + esc(c) + ': <span class="font-mono font-bold text-amberGold-400">' + money(sum.cats[c]) + '</span></span>';
+    }).join('');
+  }
+
+  function printPurchaseSummary() {
+    if (!isOwner()) return;
+    const a = $('purchase-sum-from').value;
+    const b = $('purchase-sum-to').value;
+    const from = a <= b ? a : b;
+    const to = a <= b ? b : a;
+    const sum = summaryGroups(from, to);
+
+    const w = window.open('', '_blank', 'width=900,height=700');
+    if (!w) { showToast('Allow pop-ups to download the report.', 'warning'); return; }
+
+    const rows = sum.list.map(function (g) {
+      return '<tr><td>' + esc(g.name) + '</td><td>' + g.count + '</td><td>' + esc(groupQtyText(g)) + '</td><td>' +
+        esc(groupAvgText(g)) + '</td><td style="text-align:right">' + money(g.total) + '</td></tr>';
+    }).join('') || '<tr><td colspan="5" style="text-align:center">No purchases in this period</td></tr>';
+    const cats = Object.keys(sum.cats).map(function (c) {
+      return '<li>' + esc(c) + ': <strong>' + money(sum.cats[c]) + '</strong></li>';
+    }).join('');
+
+    w.document.write(
+      '<html><head><title>Falcha By Balak - Purchase Report</title><style>' +
+      'body{font-family:Arial,sans-serif;color:#111827;padding:30px}h1{margin:0;color:#78350f;font-size:22px}' +
+      '.sub{color:#4b5563;font-size:13px;margin:6px 0 20px}table{width:100%;border-collapse:collapse;font-size:12px;margin-bottom:20px}' +
+      'th{background:#f3f4f6;text-align:left}th,td{padding:8px;border:1px solid #d1d5db}' +
+      '.total{font-size:16px;font-weight:bold;margin:12px 0}</style></head><body>' +
+      '<h1>Falcha By Balak - Purchase Report</h1>' +
+      '<div class="sub">Period: <strong>' + esc(from) + ' to ' + esc(to) + '</strong></div>' +
+      '<table><thead><tr><th>Item</th><th>Times bought</th><th>Total qty</th><th>Average price</th><th>Total spent</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+      '<div class="total">Grand total: ' + money(sum.total) + '</div>' +
+      (cats ? '<h3>By category</h3><ul>' + cats + '</ul>' : '') +
+      '</body></html>'
+    );
+    w.document.close();
+    w.focus();
+    setTimeout(function () { w.print(); }, 300);
+  }
+
+  // ---------------------------------------------------------------------
+  // HOOK INTO THE APP
+  // ---------------------------------------------------------------------
+  const originalNavigate = window.navigateTo;
+  window.navigateTo = function (viewName) {
+    originalNavigate(viewName);
+    if (viewName === 'purchases' && isOwner()) {
+      $('page-title').textContent = 'Daily Purchases';
+      $('page-subtitle').textContent = 'Record what you bought and what you paid';
+    }
+  };
+
+  const originalRenderAll = window.renderAll;
+  window.renderAll = function () {
+    originalRenderAll();
+    renderPurchases();
+  };
+
+  Object.assign(window, {
+    submitPurchase: submitPurchase,
+    cancelPurchaseEdit: cancelPurchaseEdit,
+    editPurchase: editPurchase,
+    deletePurchase: deletePurchase,
+    printPurchaseSummary: printPurchaseSummary,
+    renderPurchases: renderPurchases
+  });
+
+  injectPage();
+})();
+</script>
+
 </body>
 </html>
