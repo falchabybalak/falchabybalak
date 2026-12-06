@@ -4397,5 +4397,103 @@
     }
   }
 </script>
+<!-- REAL-TIME SYNC FIX: paste this whole block just ABOVE </body>, after your other scripts -->
+<script type="module">
+  import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
+  import { getFirestore, doc, setDoc, onSnapshot } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+
+  // Paste your Firebase web app config here (Firebase console > Project settings > Your apps)
+  const firebaseConfig = {
+    apiKey: 'AIzaSyCe6yd_EooA0Dsyj3SufSAaMzyleucYdmc',
+    authDomain: 'falcha-2a4de.firebaseapp.com',
+    projectId: 'falcha-2a4de',
+    storageBucket: 'falcha-2a4de.firebasestorage.app',
+    messagingSenderId: '260248871295',
+    appId: '1:260248871295:web:d5a68da56c4bb484c03a4a'
+  
+  };
+
+  // Data shared between all devices. Logins and passwords are NOT shared.
+  const SHARED_KEYS = [
+    'businessDate', 'menuItems', 'tables', 'kdsOrders', 'pastKitchenOrders',
+    'inventory', 'crmGuests', 'todayCompletedBills', 'historicalDailySales', 'accountingExpenses'
+  ];
+
+  if (Object.values(firebaseConfig).some(v => String(v).startsWith('YOUR_'))) {
+    console.warn('Sync is off: add your Firebase config in the sync block.');
+    window.addEventListener('load', () =>
+      showToast('Live sync is off. Add your Firebase keys in the code.', 'warning'));
+  } else {
+    const db = getFirestore(initializeApp(firebaseConfig));
+    const lastJson = {};
+    const heard = new Set();
+    let ready = false;
+    let renderTimer = null;
+
+    function scheduleRender() {
+      clearTimeout(renderTimer);
+      renderTimer = setTimeout(() => {
+        renderAll();
+        renderCoverMenu();
+      }, 150);
+    }
+
+    async function pushKey(key) {
+      const json = JSON.stringify(appState[key]);
+      if (json === lastJson[key]) return;
+      lastJson[key] = json;
+      try {
+        await setDoc(doc(db, 'rms', key), { json, updatedAt: Date.now() });
+      } catch (err) {
+        lastJson[key] = null; // try again on the next check
+        console.error('Sync push failed for', key, err);
+      }
+    }
+
+    function pushAll() {
+      if (!ready) return;
+      SHARED_KEYS.forEach(pushKey);
+    }
+
+    function markHeard(key) {
+      heard.add(key);
+      if (!ready && heard.size === SHARED_KEYS.length) {
+        ready = true;
+        pushAll();          // uploads this device's data only for keys the database doesn't have yet
+        scheduleRender();
+        showToast('Live sync connected. All devices now share the same data.', 'success');
+      }
+    }
+
+    function startSync() {
+      SHARED_KEYS.forEach(key => {
+        onSnapshot(doc(db, 'rms', key), snap => {
+          if (!snap.exists()) { markHeard(key); return; }
+          if (snap.metadata.hasPendingWrites) return; // our own write
+          const json = snap.data().json;
+          markHeard(key);
+          if (json === lastJson[key]) return;
+          lastJson[key] = json;
+          appState[key] = JSON.parse(json);
+          scheduleRender();
+        }, err => {
+          console.error('Sync listen error', err);
+          showToast('Live sync error: check Firestore rules and your keys.', 'error');
+        });
+      });
+
+      // Push this device's changes soon after they happen (some screens don't call save)
+      const originalSave = window.savePersistedAppData;
+      window.savePersistedAppData = function () {
+        originalSave();
+        pushAll();
+      };
+      setInterval(pushAll, 1500);
+    }
+
+    if (document.readyState === 'complete') startSync();
+    else window.addEventListener('load', startSync);
+  }
+</script>
 </body>
 </html>
